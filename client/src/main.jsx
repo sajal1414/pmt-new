@@ -40,6 +40,8 @@ import LContact from './learn/pages/Contact.jsx';
 import LAdvisor from './learn/advisor/Advisor.jsx';
 import AEnrollments from './admin/pages/Enrollments.jsx';
 import AContent from './admin/pages/Content.jsx';
+import ABrand from './admin/pages/Brand.jsx';
+import TBrand from './teach/pages/Brand.jsx';
 import AAssignments from './admin/pages/Assignments.jsx';
 import AReviews from './admin/pages/Reviews.jsx';
 import ACertificates from './admin/pages/Certificates.jsx';
@@ -90,6 +92,7 @@ const router = createBrowserRouter([
       { path: 'reviews', element: <TReviews /> },
       { path: 'certificates', element: <TCertificates /> },
       { path: 'resources', element: <TResources /> },
+      { path: 'brand', element: <TBrand /> },
       { path: 'profile', element: <TProfile /> },
       { path: '*', element: <div className="empty"><b>Page not found</b><a className="btn sm" href="/teach">Go to dashboard</a></div> }
     ]
@@ -136,6 +139,7 @@ const router = createBrowserRouter([
       { path: 'reports', element: <AReports /> },
       { path: 'payments', element: <APayments /> },
       { path: 'notifications', element: <ANotifications /> },
+      { path: 'brand', element: <ABrand /> },
       { path: 'website-api', element: <AWebsiteApi /> },
       { path: 'settings', element: <ASettings /> },
       { path: 'help', element: <AHelp /> },

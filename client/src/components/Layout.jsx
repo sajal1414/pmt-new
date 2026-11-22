@@ -14,7 +14,7 @@ const PAGES = [
   ['/', 'home', 'Dashboard'], ['/courses', 'book', 'Courses'], ['/schedule', 'cal', 'Schedule'], ['/requests', 'send', 'Requests'], ['/instructors', 'user', 'Instructors'], ['/users', 'people', 'Users'],
   ['/enrollments', 'cap', 'Enrollments'], ['/content', 'folder', 'Content Management'], ['/assignments', 'doc', 'Assignments'],
   ['/reviews', 'star', 'Reviews & Ratings'], ['/certificates', 'award', 'Certificates'], ['/reports', 'chart', 'Reports & Analytics'],
-  ['/payments', 'dollar', 'Payments'], ['/notifications', 'bell', 'Notifications'], ['/website-api', 'globe', 'Website API'], ['/settings', 'gear', 'Site Settings'], ['/help', 'help', 'Help & Support']
+  ['/payments', 'dollar', 'Payments'], ['/notifications', 'bell', 'Notifications'], ['/brand', 'box', 'Brand Assets'], ['/website-api', 'globe', 'Website API'], ['/settings', 'gear', 'Site Settings'], ['/help', 'help', 'Help & Support']
 ];
 function applyTheme(t) { if (t === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t); }
 

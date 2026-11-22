@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { generateSample, clearSample, ensureLearning, teachingCourses, isoDay, isAuthor, authorsOf, listsCourse, textIs, listsQualified } from './learning.js';
 import { mountTeach, signatureProblem } from './teach.js';
 import { mountLearn, ensureStudent, handleStripeWebhook } from './learn.js';
+import { mountBrand } from './brand.js';
 import { mountAdmin } from './admin.js';
 import { sampleMode } from './seed.js';
 import { mountPublicApi, mountApiAdmin } from './public-api.js';
@@ -1319,6 +1320,7 @@ app.post('/api/learning/import', upload.single('file'), wrap((req) => {
 }));
 
 mountTeach(app, { wrap, HttpError, load, save, uid, log, dataDir: path.dirname(DATA_FILE) });
+mountBrand(app, { wrap, HttpError, load, save, uid, log, dataDir: path.dirname(DATA_FILE) });
 mountLearn(app, { wrap, HttpError, load, save, uid, log });
 mountApiAdmin(app, { wrap, HttpError, load, save, uid, log });
 mountAdmin(app, { wrap, HttpError, load, save, uid, log, backup, dataFile: DATA_FILE, reset, afterReset: () => { ensureAdminLogin(); ensureLearningSetup(); } });
