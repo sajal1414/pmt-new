@@ -2180,6 +2180,10 @@ td.imp-off{opacity:.38}
 .imp-alert{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:12px;border:1px solid var(--warn-line);background:var(--warn-soft);color:var(--ink)}
 .imp-alert svg{color:var(--warn-ink);flex:none;margin-top:2px}
 .imp-alert p{margin:4px 0 0;color:var(--ink-2)}
+.imp-alert.ok{border-color:var(--ok-line);background:var(--ok-soft)}
+.imp-alert.ok svg{color:var(--ok-ink)}
+.imp-alert.bad{border-color:var(--red-line);background:var(--red-soft)}
+.imp-alert.bad svg{color:var(--red-ink)}
 /* import: new columns that can become fields */
 .imp-new-cols{display:flex;flex-direction:column;gap:12px;border-color:var(--accent-line)}
 .imp-nc-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -2208,7 +2212,7 @@ td.imp-off{opacity:.38}
 .imp-cmp table{font-size:13.5px}
 .imp-cmp th[scope=row]{white-space:nowrap;font-weight:600;color:var(--ink-2);vertical-align:middle}
 .imp-cmp th[scope=row] .pill{height:18px;font-size:10.5px;margin-left:8px}
-.imp-cmp td{vertical-align:middle;overflow-wrap:anywhere;min-width:180px;max-width:360px}
+.imp-cmp td{vertical-align:top;overflow-wrap:anywhere;min-width:180px;max-width:360px;white-space:pre-line}
 .imp-cmp tr.diff td{background:var(--warn-soft)}
 /* catalog: choose platforms and products */
 .cat-pbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
@@ -2646,3 +2650,20 @@ input.auto-code:placeholder-shown{font-family:inherit;font-weight:400;letter-spa
 .bl-act{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px 12px;margin-top:auto}
 @media (max-width:1000px){.bk-body{grid-template-columns:1fr}}
 @media (max-width:560px){.bk-cards{grid-template-columns:1fr}}
+
+/* import: rows already in Hazdemy, the changes they would make */
+.imp-changes { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; font-size: 12.5px; }
+.imp-changes li { padding: 3px 8px; border-radius: 6px; background: var(--panel-2, rgba(0,0,0,.03)); }
+.imp-changes li.on { background: color-mix(in srgb, var(--ok, #1a7f4b) 10%, transparent); }
+.imp-changes s { color: var(--muted, #888); }
+.imp-changes .pill { margin-left: 6px; font-size: 11px; }
+.imp-upd { display: grid; gap: 12px; }
+
+/* word-by-word differences (import Compare window and Updates tab): green = matches what's saved, red = new or changed */
+.wd-same{color:var(--ok-ink)}
+.wd-add{color:var(--red-ink);background:var(--red-soft);border-radius:3px;padding:0 2px;font-weight:600}
+.wd-del{color:var(--red-ink);text-decoration:line-through;opacity:.75}
+.imp-cmp tr.diff td{background:transparent}
+.imp-cmp tr.diff th[scope=row]{background:var(--warn-soft)}
+.wd-snip{display:inline}
+.imp-upd-go{display:flex;align-items:center;gap:12px;flex-wrap:wrap}

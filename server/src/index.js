@@ -1095,7 +1095,10 @@ app.post('/api/import/:kind', upload.single('file'), wrap((req) => {
   if (result.error) throw new HttpError(422, result.error);
   // preview: every row, with its spreadsheet row number, and every lesson row
   if (req.body.commit !== 'true') {
-    const { goodRows, fixedRows, incompleteRows, ...rest } = result;
+    const { goodRows, fixedRows, incompleteRows, changed, ...rest } = result;
+    // rows already in Hazdemy with different values: which columns changed, and in how many rows (the page asks which to update)
+    rest.changes = changed.map(({ row, id, changes }) => ({ row, id, changes }));
+    rest.changedColumns = changed.reduce((m, c) => { for (const k of Object.keys(c.changes)) m[k] = (m[k] || 0) + 1; return m; }, {});
     // instructor names in the sheet that look like someone already in Hazdemy (or like another new name in the sheet)
     const nameChecks = [];
     if (kind === 'courses') {
@@ -1131,7 +1134,22 @@ app.post('/api/import/:kind', upload.single('file'), wrap((req) => {
     const blank = kind === 'courses' ? blankCourse() : { platforms: [] };
     for (const r of result.good) for (const k of result.columns) if (!keep.has(k)) { if (k.startsWith('cf:')) delete r.extra?.[k.slice(3)]; else r[k] = blank[k] ?? ''; }
   }
-  if (!result.good.length && !(kind === 'courses' && result.lessons?.count)) throw new HttpError(422, 'Select at least one row to import.');
+  // rows already in Hazdemy: only the columns chosen on the import page are written (in the rows chosen there); nothing else changes
+  const updateCols = new Set((list(req.body.updateCols) || []).map(String)), updateRows = list(req.body.updateRows);
+  const toUpdate = updateCols.size ? result.changed.filter((c) => !updateRows || updateRows.map(Number).includes(c.row)) : [];
+  let updatedRecords = 0;
+  for (const c of toUpdate) {
+    const target = (kind === 'courses' ? d.courses : d.instructors).find((x) => x.id === c.id);
+    const cols = Object.keys(c.changes).filter((k) => updateCols.has(k));
+    if (!target || !cols.length) continue;
+    for (const k of cols) {
+      if (k.startsWith('cf:')) target.extra = { ...(target.extra || {}), [k.slice(3)]: c.rec.extra?.[k.slice(3)] ?? '' };
+      else target[k] = c.rec[k];
+    }
+    updatedRecords++;
+  }
+  if (!result.good.length && !updatedRecords && !(kind === 'courses' && result.lessons?.count)) throw new HttpError(422, updateCols.size ? 'Nothing to update: the chosen columns have no changes in the chosen rows.' : 'Select at least one row to import.');
+  if (updatedRecords) log(`${updatedRecords} existing ${kind === 'courses' ? 'course' : 'instructor'}${updatedRecords === 1 ? '' : 's'} updated from ${req.file.originalname} (${[...updateCols].join(', ')})`);
   // names answered "same person" on the import page are written as that person's name
   if (kind === 'courses') for (const c of result.good) if (c.instructors?.length) c.instructors = [...new Set(c.instructors.map((n) => String(nameMap[String(n).trim()] || n).trim()))];
   // new columns ticked on the import page become fields (only the ones still ticked as columns)
@@ -1147,7 +1165,7 @@ app.post('/api/import/:kind', upload.single('file'), wrap((req) => {
       const c = d.courses.find((x) => String(x.code).toLowerCase() === code);
       if (c) arr.forEach(({ order, ...l }) => { c.lessons.push({ id: uid('l'), ...l }); lessonsAdded++; });
     }
-    log(`${replace ? 'Course catalog replaced: ' : ''}${result.good.length} courses${lessonsAdded ? ` and ${lessonsAdded} lessons` : ''} imported from ${req.file.originalname}`);
+    if (result.good.length || lessonsAdded || replace) log(`${replace ? 'Course catalog replaced: ' : ''}${result.good.length} courses${lessonsAdded ? ` and ${lessonsAdded} lessons` : ''} imported from ${req.file.originalname}`);
     syncInstructors(d); mergeSameNames(d);
   } else {
     // rows answered "same person" on the import page update that profile (it keeps its name, so its courses stay linked)
@@ -1161,11 +1179,11 @@ app.post('/api/import/:kind', upload.single('file'), wrap((req) => {
       } else { x.id = uid('i'); d.instructors.unshift(x); added.push(x); }
     }
     mergeSameNames(d);
-    log(`${result.good.length - updated} instructors imported${updated ? ` and ${updated} updated` : ''} from ${req.file.originalname}`);
+    if (result.good.length) log(`${result.good.length - updated} instructors imported${updated ? ` and ${updated} updated` : ''} from ${req.file.originalname}`);
     accounts = instructorAccounts(d, added);
   }
   save();
-  return { imported: result.good.length, lessonsAdded, replace, accounts };
+  return { imported: result.good.length, updated: updatedRecords, lessonsAdded, replace, accounts };
 }));
 
 /* ---------- Course outline documents (.docx / .doc) ---------- */

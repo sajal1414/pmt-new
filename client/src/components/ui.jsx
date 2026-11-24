@@ -147,12 +147,15 @@ export function EmptyState({ title, text, action }) {
 }
 
 export function downloadText(text, filename, type = 'text/csv') {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+  // CSVs start with a UTF-8 byte-order mark: without it Excel reads them as Windows-1252 and "•" shows as "â€¢"
+  const body = type === 'text/csv' && !String(text).startsWith('﻿') ? '﻿' + text : text;
+  const url = URL.createObjectURL(new Blob([body], { type: type === 'text/csv' ? 'text/csv;charset=utf-8' : type }));
   const a = document.createElement('a');
   a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 export function toCSV(rows, keys) {
   const cell = (v) => { v = Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  return [keys.join(',')].concat(rows.map((r) => keys.map((k) => cell(r[k])).join(','))).join('\n');
+  const cols = keys.map((k) => (Array.isArray(k) ? k : [k, k])); // [field, header]
+  return [cols.map(([, h]) => cell(h)).join(',')].concat(rows.map((r) => cols.map(([k]) => cell(r[k])).join(','))).join('\n');
 }

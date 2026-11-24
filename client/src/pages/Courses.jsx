@@ -12,7 +12,11 @@ import CoursePdfDialog from '../components/CoursePdfDialog.jsx';
 import CatalogDialog from '../components/CatalogDialog.jsx';
 import { GROUPS, groupOf, uniq } from '../lib/constants.js';
 
-const EXPORT_KEYS = ['code', 'ibmCode', 'name', 'vendor', 'platform', 'portfolio', 'product', 'status', 'instructors', 'delivery', 'duration', 'hours', 'outlineStatus', 'outline', 'objectives', 'topics', 'skill', 'author', 'ipOwners', 'planned', 'release', 'retire', 'created'];
+// [field, header]: the headers are the ones the bulk import reads, so an export can be edited and imported back
+const EXPORT_KEYS = [['code', 'Course Code'], ['ibmCode', 'IBM Course Code'], ['name', 'Course Name'], ['vendor', 'Vendor'], ['platform', 'Platform'], ['portfolio', 'Portfolio'], ['product', 'Product'], ['status', 'Status'],
+  ['instructors', 'Instructors'], ['delivery', 'Modality'], ['duration', 'Duration (days)'], ['hours', 'Number of Hours'], ['outlineStatus', 'Course Outline Status'], ['outline', 'Link to Course Outline'],
+  ['objectives', 'Learning Objectives'], ['topics', 'Topics'], ['skill', 'Skill Level'], ['author', 'Course Author'], ['ipOwners', 'IP Owned by'], ['planned', 'Planned Completion Date'], ['release', 'Release Date'],
+  ['retire', 'Retire Date'], ['created', 'Create Date']];
 
 /** Instructor names open their details in place; "+N" shows the rest of the list. */
 function InstructorCell({ list, onOpen }) {

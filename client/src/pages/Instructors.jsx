@@ -15,7 +15,9 @@ import { AddOwnedCourse, ownedList, ownedText } from '../components/OwnedCourses
 
 // IP Owned is a list of { code, title }: one readable cell in the CSV
 const csvRow = (x) => ({ ...x, ipOwned: ownedText(x.ipOwned) });
-const EXPORT_KEYS = ['name', 'email', 'phone', 'location', 'platforms', 'portfolio', 'product', 'skills', 'canTeach', 'qualified', 'ipOwned', 'vendor', 'travel', 'languages', 'comments'];
+// [field, header]: the headers are the ones the bulk import reads, so an export can be edited and imported back
+const EXPORT_KEYS = [['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['location', 'Location'], ['platforms', 'Platforms'], ['portfolio', 'Portfolio'], ['product', 'Product'], ['skills', 'Skills / Products'],
+  ['canTeach', 'Course Author'], ['qualified', 'Qualified to Teach'], ['ipOwned', 'Courses IP Owned'], ['vendor', 'Vendor'], ['travel', 'Travel Preference'], ['languages', 'Delivery Languages'], ['comments', 'Comments']];
 const FIELDS = [
   ['name', 'Name', 'text', '', true], ['email', 'Email', 'email'], ['phone', 'Telephone', 'tel', '', false, 'e.g. +91 98765 43210'], ['location', 'Location'], ['travel', 'Travel preference', 'select'], ['vendor', 'Vendor'],
   ['platformsText', 'Platform', 'text', '', false, 'e.g. Data & AI, Security'], ['portfolio', 'Portfolio'], ['product', 'Product'],

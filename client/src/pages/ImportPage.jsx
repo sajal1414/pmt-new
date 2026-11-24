@@ -4,6 +4,8 @@ import Icon from '../components/Icon.jsx';
 import InstructorAccounts from '../components/InstructorAccounts.jsx';
 import { DataTable, Dialog, PageHead, EmptyState, sortRows } from '../components/ui.jsx';
 import { api } from '../api.js';
+import { htmlToText } from '../lib/richtext.js';
+import { DiffSide, DiffSnippet, diffWords } from '../components/WordDiff.jsx';
 import { useData, useToast } from '../lib/store.jsx';
 
 // column headings for the fields a sheet can fill
@@ -85,7 +87,11 @@ export default function ImportPage({ kind }) {
   const [nameFix, setNameFix] = useState({}); // ... and the corrected spelling, for 'fix'
   const [prefer, setPrefer] = useState([]); // duplicate rows chosen over the earlier row with the same code/email
   const [compare, setCompare] = useState(null); // the duplicate / existing row open in the Compare window
+  const [updCols, setUpdCols] = useState(() => new Set()); // columns ticked to update on rows already in Hazdemy (none to start: nothing is overwritten unless asked)
   const need = isC ? ['code', 'name'] : ['name', 'email'];
+  // the rows each problem tab lists; rows already in Hazdemy only when something in them changed (unchanged ones need nothing)
+  const listed = (k) => (preview?.bad || []).filter((b) => b.kind === k && (k !== 'exists' || (b.changes && Object.keys(b.changes).length)));
+  const unchanged = (preview?.bad || []).filter((b) => b.kind === 'exists' && !(b.changes && Object.keys(b.changes).length)).length;
   const rowsRef = useRef([]); // the ready rows listed now (after the search), for the header checkbox
   const setRowsOn = (list, on) => setSelRows((s) => { const n = new Set(s); for (const r of list) { if (on) n.add(r.row); else n.delete(r.row); } return n; });
   const flipCol = (k) => setOffCols((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
@@ -96,6 +102,7 @@ export default function ImportPage({ kind }) {
     fd.append('addFields', JSON.stringify(adding)); fd.append('fixes', JSON.stringify(fx)); fd.append('force', JSON.stringify(fo)); fd.append('prefer', JSON.stringify(pr));
     if (commit) fd.append('sameAs', JSON.stringify(Object.fromEntries((preview?.nameChecks || []).filter((n) => n.likeId && nameAns[n.row] === 'same').map((n) => [n.row, n.likeId]))));
     if (commit) fd.append('nameMap', JSON.stringify(Object.fromEntries((preview?.nameChecks || []).filter((n) => nameAns[n.name] === 'same' || (nameAns[n.name] === 'fix' && nameFix[n.name]?.trim())).map((n) => [n.name, nameAns[n.name] === 'same' ? n.like : nameFix[n.name].trim()]))));
+    if (commit) fd.append('updateCols', JSON.stringify([...updCols]));
     if (commit && preview) { fd.append('rows', JSON.stringify([...selRows])); fd.append('columns', JSON.stringify((preview.columns || []).filter((k) => !offCols.has(k)))); }
     return api.post('/api/import/' + kind, fd);
   };
@@ -106,7 +113,8 @@ export default function ImportPage({ kind }) {
     setBusy(true); setError(''); if (!keep) { setPreview(null); setPage(1); setQ(''); }
     try {
       const p = await send(false, f, rep, sh, adding, fx, fo, pr); setPreview(p); setSheet(p.sheet);
-      if (!keep) { setTab(p.goodCount || !p.badCount ? 'good' : Object.keys(KINDS).find((k) => p.bad.some((b) => b.kind === k))); setOffCols(new Set()); }
+      if (!keep) { setTab(p.goodCount || !p.badCount ? 'good' : (Object.keys(KINDS).find((k) => p.bad.some((b) => b.kind === k && (k !== 'exists' || Object.keys(b.changes || {}).length))) || 'good')); setOffCols(new Set()); setUpdCols(new Set()); }
+      else setUpdCols((u) => new Set([...u].filter((k) => p.changedColumns?.[k])));
       setSelMissing((s) => new Set([...s].filter((row) => p.bad.some((b) => b.row === row && b.kind === 'missing'))));
       setSelRows((prev) => (keep ? new Set(p.good.filter((g) => prev.has(g.row) || !before.has(g.row)).map((g) => g.row)) : new Set(p.good.map((g) => g.row))));
     } catch (e) { setError(e.message); } finally { setBusy(false); }
@@ -123,14 +131,14 @@ export default function ImportPage({ kind }) {
   const total = preview?.goodCount || 0, ready = preview ? preview.good.filter((g) => selRows.has(g.row)).length : 0;
   const lessonCount = preview?.lessons?.count || 0;
   // a problem tab whose last row was fixed or imported anyway disappears: go back to the ready rows
-  useEffect(() => { if (preview && isKind(tab) && !preview.bad.some((x) => x.kind === tab)) setTab('good'); }, [preview, tab]);
+  useEffect(() => { if (preview && isKind(tab) && !listed(tab).length) setTab('good'); }, [preview, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const [accounts, setAccounts] = useState(null);
   const commit = async () => {
     setBusy(true);
     try {
       const r = await send(true);
       await reload();
-      toast(`${r.replace ? 'Loaded' : 'Imported'} ${r.imported} ${noun}${r.lessonsAdded ? ` and ${r.lessonsAdded} lessons` : ''}`);
+      toast([r.imported || !r.updated ? `${r.replace ? 'Loaded' : 'Imported'} ${r.imported} ${noun}` : '', r.updated ? `updated ${r.updated} existing ${r.updated === 1 ? noun.slice(0, -1) : noun}` : '', r.lessonsAdded ? `${r.lessonsAdded} lessons` : ''].filter(Boolean).join(', ').replace(/^u/, 'U'));
       if (r.accounts?.length) setAccounts(r.accounts); else nav(back); // new instructors' sign-ins: show them before leaving
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
@@ -149,7 +157,7 @@ export default function ImportPage({ kind }) {
     });
   }, [colKeys, kind, offCols, cfLabel]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = useMemo(() => {
-    const list = (tab === 'lessons' ? preview?.lessons?.rows : isKind(tab) ? preview?.bad.filter((b) => b.kind === tab) : preview?.good) || [];
+    const list = (tab === 'lessons' ? preview?.lessons?.rows : isKind(tab) ? listed(tab) : preview?.good) || [];
     const s = q.trim().toLowerCase();
     const found = s ? list.filter((r) => Object.values({ ...r, ...r.extra }).some((v) => text(v).toLowerCase().includes(s))) : list;
     return sortRows(found.map((r, i) => ({ id: `${tab}-${r.row ?? ''}-${i}`, ...r })), sort, (r, k) => valueOf(r, k));
@@ -165,6 +173,11 @@ export default function ImportPage({ kind }) {
           <span className="imp-why">
             {!isKind(tab) && <span className={`pill ${tone}`}>{label}</span>}
             <span>{r.why}</span>
+            {r.changes && Object.keys(r.changes).length > 0 && (
+              <ul className="imp-changes">{Object.entries(r.changes).map(([k, c]) => (
+                <li key={k} className={updCols.has(k) ? 'on' : ''}><b>{labelOf(k)}</b>: <DiffSnippet from={c.from} to={c.to} />{updCols.has(k) && <span className="pill ok">Will update</span>}</li>
+              ))}</ul>
+            )}
             {(r.kind === 'duplicate' || r.kind === 'exists') && <button type="button" className="btn sm" onClick={() => setCompare(r)}><Icon name="layers" small />Compare</button>}
             {r.existingId && <Link to={isC ? `/courses/${r.existingId}` : `/instructors/${r.existingId}`} target="_blank" rel="noopener">Open in Hazdemy<Icon name="ext" small /></Link>}
             {r.field && <FixBox key={r.row + r.field + r.why} r={r} label={labelOf(r.field)} initial={r.kind === 'exists' ? '' : fixes[r.row]?.[r.field] || (r.kind === 'invalid' ? text(r[r.field]) : '')} busy={busy} onFix={(v) => fixRow(r, v)} />}
@@ -189,13 +202,19 @@ export default function ImportPage({ kind }) {
       render: (r) => <input type="checkbox" className="pick" checked={selRows.has(r.row)} onChange={() => setRowsOn([r], !selRows.has(r.row))} aria-label={'Import row ' + r.row} />
     };
     return [pick, row, ...fieldCols];
-  }, [tab, fieldCols, selRows, selMissing, rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tab, fieldCols, selRows, selMissing, rows, updCols]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const importLabel = busy ? 'Working…' : replace ? `Replace with ${ready} courses` : ready ? `Import ${ready} ${noun}${lessonCount ? ` + ${lessonCount} lessons` : ''}` : lessonCount ? `Import ${lessonCount} lessons` : `Import ${noun}`;
+  const changedCols = Object.entries(preview?.changedColumns || {});
+  // the whole file is already in Hazdemy with nothing to change: just say so (no rows, tabs or import button)
+  const upToDate = !!preview && !preview.goodCount && preview.badCount > 0 && preview.bad.every((b) => b.kind === 'exists') && !changedCols.length && !preview.lessons?.count;
+  const updating = (preview?.changes || []).filter((c) => Object.keys(c.changes).some((k) => updCols.has(k))).length; // existing records the ticked columns change
+  const flipUpd = (k) => setUpdCols((u) => { const n = new Set(u); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const updLabel = updating ? `update ${updating} existing` : '';
+  const importLabel = busy ? 'Working…' : replace ? `Replace with ${ready} courses` : ready ? `Import ${ready} ${noun}${updLabel ? ' · ' + updLabel : ''}${lessonCount ? ` + ${lessonCount} lessons` : ''}` : updating ? `Update ${updating} existing ${updating === 1 ? noun.slice(0, -1) : noun}` : changedCols.length && !total ? 'Tick a column to update' : lessonCount ? `Import ${lessonCount} lessons` : `Import ${noun}`;
   const askKey = (n) => (n.likeId ? n.row : n.name); // instructor rows are asked one by one, course names once per name
   const checks = (preview?.nameChecks || []).filter((n) => !n.likeId || selRows.has(n.row));
   const unanswered = checks.filter((n) => !nameAns[askKey(n)] || (nameAns[askKey(n)] === 'fix' && !nameFix[n.name]?.trim())).length;
-  const importBtn = <button className="btn primary" disabled={busy || !!unanswered || !(ready || (lessonCount && !total))} onClick={commit} title={unanswered ? 'Answer the instructor name questions above first' : undefined}><Icon name="upload" small />{unanswered ? `Check ${unanswered} instructor name${unanswered === 1 ? '' : 's'} first` : importLabel}</button>;
+  const importBtn = <button className="btn primary" disabled={busy || !!unanswered || !(ready || updating || (lessonCount && !total))} onClick={commit} title={unanswered ? 'Answer the instructor name questions above first' : undefined}><Icon name="upload" small />{unanswered ? `Check ${unanswered} instructor name${unanswered === 1 ? '' : 's'} first` : importLabel}</button>;
 
   return (
     <>
@@ -204,7 +223,7 @@ export default function ImportPage({ kind }) {
         actions={<>
           <button className="btn" onClick={() => nav(back)}><Icon name="back" small />Back to {noun}</button>
           <a className="btn" href={'/api/import/sample/' + kind} download><Icon name="download" small />Sample spreadsheet</a>
-          {preview && importBtn}
+          {preview && !upToDate && importBtn}
         </>} />
 
       <section className="card imp-top">
@@ -276,6 +295,30 @@ export default function ImportPage({ kind }) {
               ))}</ul>
             </section>
           )}
+          {changedCols.length > 0 && (
+            <section className="card imp-upd">
+              <div className="imp-nc-head">
+                <div><h2><Icon name="edit" small />{isC ? 'Update courses already in Hazdemy?' : 'Update instructors already in Hazdemy?'}</h2>
+                  <p className="note" style={{ margin: 0 }}>{preview.changes.length} row{preview.changes.length === 1 ? ' matches' : 's match'} {isC ? 'a course' : 'an instructor'} already in Hazdemy (by {isC ? 'course code' : 'email, or by name'}) with different values. Tick the columns to update: only those fields change, everything else stays as it is. Blank cells never clear a value. See each change on the <button type="button" className="linkbtn" onClick={() => { setTab('exists'); setQ(''); setPage(1); }}>Updates</button> tab.</p></div>
+                <div className="imp-nc-act">
+                  <button type="button" className="btn sm" disabled={busy || updCols.size === changedCols.length} onClick={() => setUpdCols(new Set(changedCols.map(([k]) => k)))}>All columns</button>
+                  <button type="button" className="btn sm" disabled={busy || !updCols.size} onClick={() => setUpdCols(new Set())}>None</button>
+                </div>
+              </div>
+              <div className="imp-nc-list">
+                {changedCols.map(([k, n]) => (
+                  <label key={k} className={`imp-nc${updCols.has(k) ? ' on' : ''}`} htmlFor={'upd-' + k}>
+                    <input type="checkbox" id={'upd-' + k} checked={updCols.has(k)} disabled={busy} onChange={() => flipUpd(k)} />
+                    <span><b>{labelOf(k)}</b><span className="note">changed in {n} row{n === 1 ? '' : 's'}</span></span>
+                  </label>
+                ))}
+              </div>
+              <div className="imp-upd-go">
+                <button type="button" className={updating ? 'btn primary' : 'btn'} disabled={busy || !updating || !!unanswered} onClick={commit}><Icon name="check" small />{busy ? 'Working…' : updating ? `Update ${updating} existing ${updating === 1 ? noun.slice(0, -1) : noun}` : 'Tick a column first'}</button>
+                <span className="note">{updating ? `Changes only ${[...updCols].map(labelOf).join(', ')}${ready ? `, and adds the ${ready} new ${noun}` : ''}.` : 'Nothing changes until you tick a column and click Update.'}</span>
+              </div>
+            </section>
+          )}
           {(preview.unknown?.length > 0 || addFields.length > 0) && (
             <section className="card imp-new-cols">
               <div className="imp-nc-head">
@@ -300,26 +343,31 @@ export default function ImportPage({ kind }) {
           {total === 0 && preview.badCount > 0 && (() => {
             const count = (k) => preview.bad.filter((b) => b.kind === k).length, all = preview.badCount;
             const what = isC ? 'courses' : 'instructors', key = isC ? 'course code' : 'email';
+            const allExist = count('exists') === all, upToDate = allExist && !changedCols.length;
+            // green when nothing is wrong (the file matches Hazdemy, or only has updates to choose); red for rows that need fixing
+            const tone = allExist ? 'ok' : 'bad';
             return (
-              <div className="imp-alert" role="alert">
-                <Icon name="shield" />
+              <div className={`imp-alert ${tone}`} role={tone === 'bad' ? 'alert' : 'status'}>
+                <Icon name={tone === 'ok' ? 'check' : 'alert'} />
                 <div>
-                  <b>Nothing in this file can be imported.</b>
-                  {count('exists') === all ? <p>All {all} {what} in this file are already in Hazdemy (matched by {key}). {isC ? 'To load this file again, tick “Replace all existing courses” above, or edit the courses one by one.' : 'Edit them on the Instructors page, or use a file with new instructors.'}</p>
+                  <b>{upToDate ? `Everything in this file is already in Hazdemy and up to date.` : allExist ? `No new ${noun} in this file.` : 'Nothing in this file can be imported yet.'}</b>
+                  {upToDate ? <p>All {all} {what} match what’s saved (by {key}), so there’s nothing to import or update.{isC ? ' To load the file again anyway, tick “Replace all existing courses” above.' : ''}</p>
+                    : allExist ? <p>All {all} {what} are already in Hazdemy (matched by {key}). Choose the columns to update above: only those fields change.</p>
                     : <p>{[count('missing') && `${count('missing')} rows have empty required cells`, count('invalid') && `${count('invalid')} have invalid values`, count('duplicate') && `${count('duplicate')} repeat an earlier row`, count('exists') && `${count('exists')} are already in Hazdemy`].filter(Boolean).join(', ')}. Fix rows on their tab below: type the missing value and click Add{count('missing') ? ', or tick rows on Missing data and import them anyway' : ''}. You can also fix them in Excel and choose the file again.</p>}
                 </div>
               </div>
             );
           })()}
-          {total > 0 && preview.badCount > 0 && <p className="note" style={{ margin: 0 }}>{preview.badCount} row{preview.badCount === 1 ? '' : 's'} can’t be imported yet. Open its tab (Missing data, Duplicate in file…), type the missing or correct value next to a row and click Add: it moves to Ready to import.</p>}
+          {total > 0 && preview.bad.some((b) => b.kind !== 'exists') && <p className="note" style={{ margin: 0 }}>{preview.bad.filter((b) => b.kind !== 'exists').length} row{preview.bad.filter((b) => b.kind !== 'exists').length === 1 ? '' : 's'} can’t be imported yet. Open its tab (Missing data, Duplicate in file…), type the missing or correct value next to a row and click Add: it moves to Ready to import.</p>}
           {Object.keys(fixes).length > 0 && <p className="note" style={{ margin: 0 }}><Icon name="edit" small /> {Object.keys(fixes).length} row{Object.keys(fixes).length === 1 ? '' : 's'} fixed on this page (marked “Fixed”). Your spreadsheet isn’t changed, so update it too if you’ll import it again.</p>}
           {preview.noStatus > 0 && <p className="note" style={{ margin: 0 }}>{preview.noStatus} courses have no status and will be set to Pipeline.</p>}
           {preview.lessons?.orphan > 0 && <p className="note" style={{ margin: 0 }}>{preview.lessons.orphan} lesson rows refer to course codes that aren’t in Hazdemy or this file and will be skipped.</p>}
           {replace && <p className="note" style={{ margin: 0, color: 'var(--warn-ink)' }}>The {preview.existingCount} courses currently in Hazdemy will be removed.</p>}
 
+          {!upToDate && (<>
           <div className="imp-bar">
             <div className="tabs" role="tablist" aria-label="Rows in the file">
-              {[['good', 'check', `Ready to import`, total], ...Object.entries(KINDS).map(([k, [l, , ic]]) => [k, ic, l, preview.bad.filter((b) => b.kind === k).length]).filter(([, , , n]) => n), preview.lessons && ['lessons', 'book', 'Lessons', lessonCount]].filter(Boolean).map(([t, ic, l, n]) => (
+              {[['good', 'check', `Ready to import`, total], ...Object.entries(KINDS).map(([k, [l, , ic]]) => [k, ic, k === 'exists' ? 'Updates' : l, listed(k).length]).filter(([, , , n]) => n), preview.lessons && ['lessons', 'book', 'Lessons', lessonCount]].filter(Boolean).map(([t, ic, l, n]) => (
                 <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setPage(1); setSort({ key: t === 'lessons' ? 'code' : 'row', dir: 1 }); }}><Icon name={ic} small />{l}<span className="n">{n}</span></button>
               ))}
             </div>
@@ -362,11 +410,13 @@ export default function ImportPage({ kind }) {
               <button type="button" className="btn sm primary" disabled={busy || !selMissing.size} onClick={() => importAnyway([...selMissing])}><Icon name="upload" small />Import {selMissing.size || ''} selected anyway</button>
             </div>
           )}
+          {tab === 'exists' && unchanged > 0 && <p className="note" style={{ margin: 0 }}>Only rows with changes are listed: the other {unchanged} {unchanged === 1 ? noun.slice(0, -1) + ' is' : noun + ' are'} already in Hazdemy exactly as in the file.</p>}
           {offCols.size > 0 && tab === 'good' && <p className="note" style={{ margin: 0 }}>{offCols.size} column{offCols.size === 1 ? '' : 's'} won’t be imported (shown greyed out): {[...offCols].map(labelOf).join(', ')}.</p>}
           <DataTable cols={cols} rows={rows} noun={tab === 'lessons' ? 'lessons' : isKind(tab) ? 'rows' : noun} sort={sort} onSort={(k) => setSort((s) => ({ key: k, dir: s.key === k ? -s.dir : 1 }))}
             page={page} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1); }}
             empty={<EmptyState title={q ? 'No rows match your search' : isKind(tab) ? 'All sorted' : 'No rows here'} text={q ? 'Try another word, or clear the search.' : isKind(tab) ? KINDS[tab][3] : ''} />} />
-          <div className="imp-foot"><span className="note">{ready} of {total} {noun} {lessonCount ? '(with the lessons of the selected courses) ' : ''}will be added{offCols.size ? `, leaving out ${offCols.size} unticked column${offCols.size === 1 ? '' : 's'}` : ''}{preview.badCount ? `; ${preview.badCount} rows with problems won’t` : ''}{force.length ? ` (${force.length} imported with missing data)` : ''}.</span>{importBtn}</div>
+          <div className="imp-foot"><span className="note">{ready} of {total} {noun} {lessonCount ? '(with the lessons of the selected courses) ' : ''}will be added{offCols.size ? `, leaving out ${offCols.size} unticked column${offCols.size === 1 ? '' : 's'}` : ''}{(() => { const p = preview.bad.filter((b) => b.kind !== 'exists').length; return p ? `; ${p} row${p === 1 ? '' : 's'} with problems won’t` : ''; })()}{updating ? `; ${updating} existing ${updating === 1 ? noun.slice(0, -1) : noun} will be updated` : ''}{force.length ? ` (${force.length} imported with missing data)` : ''}.</span>{importBtn}</div>
+          </>)}
         </>
       )}
       {compare && preview && (() => {
@@ -374,24 +424,27 @@ export default function ImportPage({ kind }) {
         const other = dup ? preview.good.find((g) => g.row === compare.dupOf) || preview.bad.find((b) => b.row === compare.dupOf) : null;
         // skipped rows hold the sheet's raw values: read them the way the import will ("Yes" under Travel is "Can Travel")
         const asImported = (k, v) => (k === 'travel' ? (/^(y|yes|willing)$/i.test(v) ? 'Can Travel' : /^(n|no)$/i.test(v) ? 'Virtual Only' : v) : v);
-        const left = (k) => asImported(k, text(valueOf(compare, k))), right = (k) => asImported(k, text(dup ? (other ? valueOf(other, k) : '') : compare.existing?.[k]));
+        // saved rich text (objectives, topics…) is HTML: show it as lines of text, like the export does
+        const left = (k) => htmlToText(asImported(k, text(valueOf(compare, k)))), right = (k) => htmlToText(asImported(k, text(dup ? (other ? valueOf(other, k) : '') : compare.existing?.[k])));
         const keys = colKeys.filter((k) => left(k) || right(k));
-        const diff = keys.filter((k) => left(k).trim().toLowerCase() !== right(k).trim().toLowerCase());
+        // against Hazdemy, the import's own comparison decides (spacing and list formatting don't count); between two rows, the text does
+        const diff = !dup && compare.changes ? keys.filter((k) => compare.changes[k]) : keys.filter((k) => left(k).trim().toLowerCase() !== right(k).trim().toLowerCase());
         return (
           <Dialog open wide onClose={() => setCompare(null)} title={dup ? `Compare row ${compare.row} with row ${compare.dupOf}` : `Compare row ${compare.row} with Hazdemy`}
-            subtitle={dup ? `Both rows have the same ${isC ? 'course code' : 'email'}, so only one can be imported.` : `This ${isC ? 'course' : 'instructor'} is already in Hazdemy. Importing doesn’t change what’s saved there.`}
+            subtitle={dup ? `Both rows have the same ${isC ? 'course code' : 'email'}, so only one can be imported.` : `This ${isC ? 'course' : 'instructor'} is already in Hazdemy. Only the columns you tick under “Update ${noun} already in Hazdemy?” change; everything else stays as saved.`}
             footer={<>
               <button className="btn" onClick={() => setCompare(null)}>Close</button>
               {!dup && compare.existingId && <Link className="btn" to={isC ? `/courses/${compare.existingId}` : `/instructors/${compare.existingId}`} target="_blank" rel="noopener"><Icon name="ext" small />Open in Hazdemy</Link>}
               {dup && <button className="btn primary" disabled={busy} onClick={() => useInstead(compare)}><Icon name="check" small />Import row {compare.row} instead</button>}
             </>}>
-            <p className="note" style={{ margin: 0 }}>{diff.length ? `${diff.length} field${diff.length === 1 ? '' : 's'} differ${diff.length === 1 ? 's' : ''} (highlighted).` : 'Every field is the same: the rows are exact copies.'}{dup && ` Row ${compare.dupOf} is the one imported now.`}</p>
+            <p className="note" style={{ margin: 0 }}>{diff.length ? <>{diff.length} field{diff.length === 1 ? '' : 's'} differ{diff.length === 1 ? 's' : ''}. In {diff.length === 1 ? 'it' : 'them'}, <span className="wd-same">green words match</span> and <span className="wd-add">red words are new or changed</span>.</> : 'Every field is the same: the rows are exact copies.'}{dup && ` Row ${compare.dupOf} is the one imported now.`}</p>
             <div className="tscroll imp-cmp"><table>
               <thead><tr><th>Field</th><th>Row {compare.row}{dup ? ' (this row)' : ' in your file'}</th><th>{dup ? `Row ${compare.dupOf}` : 'In Hazdemy now'}</th></tr></thead>
               <tbody>{keys.map((k) => (
                 <tr key={k} className={diff.includes(k) ? 'diff' : ''}>
                   <th scope="row">{labelOf(k)}{diff.includes(k) && <span className="pill warn">Different</span>}</th>
-                  <td>{left(k) || <span className="note">—</span>}</td><td>{right(k) || <span className="note">—</span>}</td>
+                  {diff.includes(k) && left(k) && right(k) ? (() => { const d = diffWords(right(k), left(k)); return <><td><DiffSide parts={d.to} /></td><td><DiffSide parts={d.from} /></td></>; })()
+                    : <><td>{left(k) || <span className="note">—</span>}</td><td>{right(k) || <span className="note">—</span>}</td></>}
                 </tr>
               ))}</tbody>
             </table></div>

@@ -9,12 +9,16 @@ const COURSE_ALIAS = {
   'course outline': 'outline', 'course description': 'description', description: 'description', 'course author email': 'author', 'planned completion date': 'planned', 'release date': 'release',
   'retire date': 'retire', 'ibm retirement date': 'ibmRetire', 'max students': 'maxStudents', 'pre reqs': 'prereqs', prerequisites: 'prereqs', objectives: 'objectives', 'learning objectives': 'objectives', 'course objectives': 'objectives', topics: 'topics', 'course topics': 'topics', 'topics covered': 'topics', persona: 'persona', 'lab configuration': 'labConfig',
   'delivery instruction notes': 'deliveryNotes', 'instructor daily rate': 'dailyRate', 'materials cost': 'materialsCost', 'lab cost': 'labCost', 'learning path': 'learningPath', badge: 'badge',
-  certification: 'certification', notes: 'notes', 'record source': 'recordSource', 'create date': 'created', 'created date': 'created'
+  certification: 'certification', notes: 'notes', 'record source': 'recordSource', 'create date': 'created', 'created date': 'created',
+  // the headers of Hazdemy's own CSV export (and the field names older exports used), so an export imports back as it is
+  'course author': 'author', 'course authors': 'author', author: 'author', 'ip owned by': '_skip', ipowners: '_skip',
+  name: 'name', outline: 'outline', ibmcode: 'ibmCode', delivery: 'delivery', outlinestatus: 'outlineStatus', skill: 'skill', planned: 'planned', release: 'release', retire: 'retire', created: 'created'
 };
 const INSTR_ALIAS = {
   name: 'name', 'full name': 'name', instructor: 'name', 'instructor name': 'name', 'name & contact': 'name', email: 'email', 'e-mail': 'email', 'email address': 'email', phone: 'phone', telephone: 'phone', 'telephone no': 'phone', 'phone number': 'phone', 'phone no': 'phone', mobile: 'phone', 'mobile number': 'phone', 'mobile no': 'phone', 'contact number': 'phone', 'contact no': 'phone', location: 'location',
   country: 'location', 'travel preference': 'travel', travel: 'travel', vendor: 'vendor', platform: 'platforms', platforms: 'platforms', portfolio: 'portfolio', product: 'product', 'primary product': 'product',
   'skills / products': 'skills', skills: 'skills', 'skills/products': 'skills', 'products & can teach': 'skills', 'courses can teach': 'canTeach', 'course author': 'canTeach', 'course authors': 'canTeach', 'author of': 'canTeach', 'authorised to teach': 'qualified', 'authorized to teach': 'qualified', 'courses ip owned': 'ipOwned', 'ip owned': 'ipOwned', 'ip owned courses': 'ipOwned', 'courses owned': 'ipOwned', 'ip owner of': 'ipOwned', 'qualified to teach': 'qualified', 'qualified': 'qualified', 'courses qualified to teach': 'qualified', 'can teach': 'canTeach', courses: 'canTeach',
+  canteach: 'canTeach', ipowned: 'ipOwned', // field names older CSV exports used as headers
   languages: 'languages', 'delivery languages': 'languages', language: 'languages', feedback: 'rating', 'client feedback': 'rating', rating: 'rating', comments: 'comments', notes: 'comments'
 };
 const LESSON_ALIAS = {
@@ -22,7 +26,7 @@ const LESSON_ALIAS = {
   'lesson name': 'title', 'timeline (mins)': 'mins', timeline: 'mins', 'duration (mins)': 'mins', minutes: 'mins', mins: 'mins', duration: 'mins', 'video link': 'video', video: 'video', 'video url': 'video',
   attachment: 'attachment', attachments: 'attachment', 'attachment link': 'attachment', article: 'article', 'article text': 'article', content: 'article', order: 'order', sequence: 'order', '#': 'order', 'lesson #': 'order'
 };
-const norm = (h) => String(h ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+const norm = (h) => String(h ?? '').replace(/^﻿/, '').trim().toLowerCase().replace(/\s+/g, ' ');
 const mapCourse = (h) => { const k = norm(h); if (!k) return null; if (COURSE_ALIAS[k]) return COURSE_ALIAS[k]; if (k.startsWith('lab location')) return 'labLocation'; if (k.startsWith('ip owner')) return 'ipOwner'; return null; };
 // instructor sheets come from many places: also accept "Email ID", "E-mail Address", "Languages They Teach", "Mobile No." …
 const mapInstr = (h) => {
@@ -38,9 +42,41 @@ const mapInstr = (h) => {
 };
 const mapLesson = (h) => LESSON_ALIAS[norm(h)] || null;
 const pad = (n) => String(n).padStart(2, '0');
-const str = (v) => (v instanceof Date ? (isNaN(v) ? '' : `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`) : String(v ?? '').trim());
+// UTF-8 text that was read as Windows-1252 and saved again (Excel does this to CSVs): "â€¢" is "•", "â€™" is "’", "Ã©" is "é"
+const CP1252 = { '€': 0x80, '‚': 0x82, 'ƒ': 0x83, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87, 'ˆ': 0x88, '‰': 0x89, 'Š': 0x8a, '‹': 0x8b, 'Œ': 0x8c, 'Ž': 0x8e,
+  '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99, 'š': 0x9a, '›': 0x9b, 'œ': 0x9c, 'ž': 0x9e, 'Ÿ': 0x9f };
+const BYTE_CHAR = Object.fromEntries(Object.entries(CP1252).map(([ch, b]) => [b, ch])); // 0x95 -> "•"
+const TAIL = '[\u0080-\u00bf€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]';
+const MOJI = new RegExp(`[\u00c2-\u00f4]${TAIL}`), MOJI_RUN = new RegExp(`[\u00c2-\u00f4]${TAIL}{1,3}`, 'g');
+export function unmangle(s) {
+  if (!MOJI.test(s)) return s;
+  // fix each run of suspect characters on its own, so text that's already right around it isn't touched
+  return s.replace(MOJI_RUN, (run) => {
+    const bytes = [...run].map((ch) => CP1252[ch] ?? ch.charCodeAt(0));
+    if (bytes.some((b) => b > 255)) return run;
+    const out = Buffer.from(bytes).toString('utf8');
+    return out.includes('\uFFFD') ? run : out;
+  });
+}
+const str = (v) => (v instanceof Date ? (isNaN(v) ? '' : `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`) : unmangle(String(v ?? '').trim()));
 const num = (v) => { const s = str(v); if (s === '') return ''; const n = parseFloat(s.replace(',', '.')); return isNaN(n) ? '' : n; };
-const iso = (v) => { const s = str(v); if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10); if (!s) return ''; const d = new Date(s); return isNaN(d) ? s : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+// dates as Excel writes them in different countries: 2026-08-30, 30-08-2026, 30/08/2026, 30.08.2026, 8/30/2026, 30-08-26.
+// "05-08-2026" could be either way round: day first is the default (how Excel shows dates here); `monthFirst` reads it the other way
+const DMY = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/;
+const isoParts = (y, m, d) => { y = y.length === 2 ? '20' + y : y; return +m >= 1 && +m <= 12 && +d >= 1 && +d <= 31 ? `${y}-${pad(+m)}-${pad(+d)}` : ''; };
+const iso = (v, monthFirst = false) => {
+  const s = str(v);
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  if (!s) return '';
+  const m = s.match(DMY);
+  if (m) {
+    const [, a, b, y] = m, dayFirst = +a > 12 ? true : +b > 12 ? false : !monthFirst;
+    return (dayFirst ? isoParts(y, b, a) : isoParts(y, a, b)) || s;
+  }
+  const d = new Date(s);
+  return isNaN(d) ? s : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+const DATE_FIELDS = new Set(['planned', 'release', 'retire', 'ibmRetire', 'created']);
 const titleCase = (s) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 // older inventory sheets say "nFolks" where the options now say Hazdemy
 const rebrand = (v) => (/^\s*nfolks\s*$/i.test(v) ? 'Hazdemy' : v);
@@ -57,6 +93,34 @@ function pickOpt(v, opts) {
   if (/^n\/?a$/i.test(v)) return 'N/A';
   return v;
 }
+// "Courses IP Owned" cells: "HAZ-DA-0073 Testing Testing; IBM-101 · Intro" -> [{ code, title }]. Entries are split on ";" or new
+// lines (titles can hold commas), or on commas when there's neither. An entry starts with its code when the first word looks
+// like one (has a digit, or is capitals with a dash); otherwise the whole entry is a title.
+const CODE_WORD = /^(?=[\w.-]*\d|[A-Z]{2,}[-_])[A-Za-z0-9][\w.-]*$/;
+export function parseOwned(v) {
+  if (Array.isArray(v)) return cleanOwned(v);
+  const s = String(v ?? '').trim();
+  if (!s) return [];
+  const parts = (/[;\n]/.test(s) ? s.split(/[;\n]/) : s.split(',')).map((x) => x.trim()).filter(Boolean);
+  return cleanOwned(parts.map((p) => {
+    const m = p.match(/^(\S+)(?:\s*[·:|–—-]\s*|\s+)(.+)$/);
+    if (m && CODE_WORD.test(m[1])) return { code: m[1], title: m[2].trim() };
+    return CODE_WORD.test(p) ? { code: p } : { title: p };
+  }));
+}
+// comparing a saved value with a sheet cell: lists ignore order and case, rich text is compared as plain text
+const LIST_FIELDS = new Set(['instructors', 'platforms', 'canTeach', 'qualified', 'skills', 'languages']);
+const plain = (v) => String(v ?? '').replace(/<br\s*\/?>|<\/(p|li|div|h\d)>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/[•▪◦·]/g, ' ').replace(/\s+/g, ' ').trim();
+export function comparable(k, v) {
+  if (k === 'ipOwned') return parseOwned(v).map((o) => String(o.code || o.title || '').toLowerCase()).sort().join('|');
+  if (LIST_FIELDS.has(k) || Array.isArray(v)) return (Array.isArray(v) ? v : String(v ?? '').split(/[,;\n]/)).map((x) => String(x).trim().toLowerCase()).filter(Boolean).sort().join('|');
+  // text: spacing and line breaks don't count (an export turns lists into lines, and older exports ran them together)
+  const t = plain(unmangle(String(v ?? '')));
+  return t !== '' && !isNaN(Number(t)) ? String(Number(t)) : t.replace(/\s+/g, '');
+}
+const shown = (k, v) => (k === 'ipOwned' && Array.isArray(v) ? v.map((o) => [o.code, o.title].filter(Boolean).join(' ')).join('; ') : Array.isArray(v) ? v.join(', ') : plain(v)).slice(0, 20000); // whole: the page shows only the changed words
+
 function headerAt(rows, map, need) {
   for (let i = 0; i < Math.min(20, rows.length); i++) {
     const k = (rows[i] || []).map(map);
@@ -67,7 +131,14 @@ function headerAt(rows, map, need) {
 
 export function readWorkbook(buffer, filename) {
   const isCsv = /\.csv$/i.test(filename || '');
-  const wb = XLSX.read(buffer, { type: 'buffer', cellDates: true, raw: isCsv ? false : undefined });
+  // a CSV is read as UTF-8 (with or without a byte-order mark); one Excel saved as "CSV" in Windows-1252 falls back to that
+  let wb;
+  if (isCsv) {
+    let text = new TextDecoder('utf-8').decode(buffer);
+    // not UTF-8: Windows-1252 (Node decodes that label as Latin-1, so bytes 0x80-0x9F are mapped here: 0x95 is "•")
+    if (text.includes('\uFFFD')) text = [...buffer].map((b) => BYTE_CHAR[b] || String.fromCharCode(b)).join('');
+    wb = XLSX.read(text.replace(/^\uFEFF/, ''), { type: 'string', raw: true }); // cells stay as typed: the import reads dates and numbers itself
+  } else wb = XLSX.read(buffer, { type: 'buffer', cellDates: true });
   return wb.SheetNames.map((n) => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }) }));
 }
 
@@ -104,11 +175,12 @@ export function analyse(kind, sheets, db, { replace = false, sheet = null, filen
   const heading = (k, fallback) => String(rows[0][hdr.indexOf(k)] ?? '').trim() || fallback;
   /** A skipped row: `kind` is missing | exists | duplicate | invalid; `why` is the message shown; `field` the column at fault. */
   const skip = (kind, why, field, extra = {}) => ({ kind, why, field, ...extra });
-  const snap = (rec) => Object.fromEntries([...new Set(hdr.filter(Boolean))].map((k) => [k, k.startsWith('cf:') ? str(rec.extra?.[k.slice(3)]) : Array.isArray(rec[k]) ? rec[k].join(', ') : str(rec[k])]));
+  const snap = (rec) => Object.fromEntries([...new Set(hdr.filter((k) => k && k[0] !== '_'))].map((k) => [k, k.startsWith('cf:') ? str(rec.extra?.[k.slice(3)]) : Array.isArray(rec[k]) ? rec[k].join(', ') : str(rec[k])]));
   const good = [], bad = [], goodRows = []; // goodRows: the spreadsheet row of each good record (for the preview)
   const fixedRows = {}; // row -> fields filled in on the import page
   const incompleteRows = {}; // row -> required fields imported empty (or as a placeholder) because the row was ticked anyway
   let blank = 0, noStatus = 0;
+  const changed = []; // rows already in Hazdemy whose cells differ: { row, id, rec, changes: { field: { from, to } } }
 
   // duplicates in the file: normally the first row wins; a row picked on the Compare window ("import this row instead") wins instead
   const preferred = new Set((Array.isArray(prefer) ? prefer : []).map(Number)), winner = new Map();
@@ -144,7 +216,7 @@ export function analyse(kind, sheets, db, { replace = false, sheet = null, filen
       }
       else if (dupOf(key, row)) why = skip('duplicate', `Same course code as row ${dupOf(key, row)} in this file`, 'code', { dupOf: dupOf(key, row) });
       else if (ex) why = skip('exists', `Matches ${ex.code} · ${ex.name}`, 'code', { existingId: ex.id, existingName: ex.name, existing: snap(ex) });
-      if (!why) {
+      if (!why || why.kind === 'exists') {
         const st = str(raw.status);
         if (!st) noStatus++;
         o = blankCourse({
@@ -159,23 +231,44 @@ export function analyse(kind, sheets, db, { replace = false, sheet = null, filen
       }
     } else {
       o = { name: str(raw.name), email: firstEmail(str(raw.email)) };
+      let sameName = null;
       const key = o.email.toLowerCase();
       const ex = existing.get(key), raw2 = str(raw.email);
       if (!o.name) why = skip('missing', `${heading('name', 'Name')} is empty`, 'name');
+      // no email: an instructor already in Hazdemy without one, with the same name, is that person (Hazdemy's own export has such rows)
+      else if (!o.email && !replace && (sameName = db.instructors.find((x) => !x.email && String(x.name).trim().toLowerCase() === o.name.toLowerCase())))
+        why = skip('exists', `Matches ${sameName.name} (no email in Hazdemy)`, 'name', { existingId: sameName.id, existingName: sameName.name, existing: snap(sameName) });
       else if (!o.email) why = skip('missing', `${heading('email', 'Email')} is empty`, 'email');
       else if (!EMAIL.test(o.email)) why = skip('invalid', `${heading('email', 'Email')} isn’t a valid address: “${raw2.slice(0, 60)}”`, 'email');
       else if (dupOf(key, row)) why = skip('duplicate', `Same email as row ${dupOf(key, row)} in this file`, 'email', { dupOf: dupOf(key, row) });
       else if (ex) why = skip('exists', `Matches ${ex.name} (${ex.email})`, 'email', { existingId: ex.id, existingName: ex.name, existing: snap(ex) });
+      // same name as someone in Hazdemy but another (or no saved) email: shown as an update, so the email changes only if ticked
+      else if (!replace && (sameName = db.instructors.find((x) => String(x.name).trim().toLowerCase() === o.name.toLowerCase())))
+        why = skip('exists', `Same name as ${sameName.name} in Hazdemy, ${sameName.email ? `whose email is ${sameName.email}` : 'who has no email yet'}`, 'email', { existingId: sameName.id, existingName: sameName.name, existing: snap(sameName), byName: true });
       if (why?.kind === 'missing' && forced.has(row)) {
         incomplete = [!o.name && 'name', !o.email && 'email'].filter(Boolean);
         if (!o.name) o.name = `Unnamed instructor (row ${row})`;
         why = '';
       }
-      if (!why) {
+      if (!why || why.kind === 'exists') {
         const n = num(raw.rating);
         o = { ...o, phone: str(raw.phone), location: str(raw.location), travel: travelOpt(str(raw.travel)), vendor: str(raw.vendor), platforms: splitList(str(raw.platforms)), portfolio: str(raw.portfolio), product: str(raw.product),
-          skills: str(raw.skills), canTeach: str(raw.canTeach), qualified: str(raw.qualified), ipOwned: cleanOwned(str(raw.ipOwned)), languages: str(raw.languages), rating: n === '' ? '' : Math.min(5, Math.max(0, n)), comments: str(raw.comments) };
+          skills: str(raw.skills), canTeach: str(raw.canTeach), qualified: str(raw.qualified), ipOwned: parseOwned(str(raw.ipOwned)), languages: str(raw.languages), rating: n === '' ? '' : Math.min(5, Math.max(0, n)), comments: str(raw.comments) };
       }
+    }
+    // a row already in Hazdemy: which of its columns differ from what's saved (blank cells never clear a value)
+    if (why?.kind === 'exists') {
+      const ex = (isC ? db.courses : db.instructors).find((x) => x.id === why.existingId), rec = withExtra(o, raw), diff = {};
+      const fixedKeys = new Set(isC ? ['code', 'author'] : why.byName ? ['name'] : ['email', 'name']); // matched by name: the email can change // the match key; authors (and instructor names, which link courses) change elsewhere
+      for (const k of new Set(hdr)) {
+        if (!k || k[0] === '_' || fixedKeys.has(k) || str(raw[k]) === '') continue;
+        const cf = k.startsWith('cf:'), was = cf ? ex?.extra?.[k.slice(3)] : ex?.[k], now = cf ? rec.extra?.[k.slice(3)] : rec[k];
+        // an ambiguous date ("05-08-2026") is unchanged if either reading is the saved date
+        if (DATE_FIELDS.has(k) && iso(raw[k], true) === comparable(k, was)) continue;
+        if (comparable(k, was) !== comparable(k, now)) diff[k] = { from: shown(k, was), to: shown(k, now) };
+      }
+      why.changes = diff;
+      if (Object.keys(diff).length) { why.why = `Already in Hazdemy · ${Object.keys(diff).length} column${Object.keys(diff).length === 1 ? '' : 's'} changed`; changed.push({ row, id: why.existingId, rec, changes: diff }); }
     }
     // a skipped row keeps everything it had, so the preview can show the whole row
     if (why) { bad.push({ row, ...Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, str(v)])), code: o.code, name: o.name, email: o.email, ...why }); return; }
@@ -204,9 +297,9 @@ export function analyse(kind, sheets, db, { replace = false, sheet = null, filen
 
   return {
     sheets: mains.map((m) => ({ name: m.name, rows: Math.max(0, m.rows - m.h - 1) })), sheet: main.name,
-    columns: [...new Set(hdr.filter(Boolean))], // the fields this sheet has, in its column order (added fields as cf:key)
+    columns: [...new Set(hdr.filter((k) => k && k[0] !== '_'))], // the fields this sheet has, in its column order (added fields as cf:key)
     customFields: custom.filter((f) => cfKeys.includes(f.key)).map(({ key, label, isNew }) => ({ key: 'cf:' + key, label, isNew: !!isNew })), unknown,
-    good, goodRows, fixedRows, incompleteRows, bad, blank, noStatus, ignored, replace, lessons, existingCount: isC ? db.courses.length : db.instructors.length
+    good, goodRows, fixedRows, incompleteRows, bad, blank, noStatus, ignored, replace, lessons, changed, existingCount: isC ? db.courses.length : db.instructors.length
   };
 }
 

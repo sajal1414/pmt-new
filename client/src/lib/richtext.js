@@ -42,6 +42,7 @@ export function plainToHtml(text) {
 export const toHtml = (v) => (isHtml(v) ? sanitizeHtml(v) : plainToHtml(v));
 
 export const htmlToText = (html) => (isHtml(html) ? String(html)
-  .replace(/<li>/gi, '\n• ').replace(/<\/(p|h4|div)>|<br>/gi, '\n').replace(/<[^>]+>/g, '')
-  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
-  .replace(/\n{2,}/g, '\n').trim() : String(html ?? ''));
+  // each list item and the end of each block on its own line ("…catalog." then "Unit 2", not "…catalog.Unit 2")
+  .replace(/<li[^>]*>/gi, '\n• ').replace(/<\/(p|h\d|div|li|ul|ol)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')
+  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+  .replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{2,}/g, '\n').trim() : String(html ?? ''));
