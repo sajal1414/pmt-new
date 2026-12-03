@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { PDF_FIELDS, noteParts, richBlocks, repeatsDay } from './pdf.js';
+import { PDF_FIELDS, noteParts, richBlocks, repeatsDay, leadTerm } from './pdf.js';
 
 const LOGO_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'logos');
 const C = { ink: '2B0A0B', ink2: '5F4543', muted: '8F7471', line: 'ECDCD8', accent: '8E1B1E', band: 'F6EBE8', soft: 'F8E9E8', warn: 'FF7A45', warnInk: 'C2410C', warnSoft: 'FFF1EA' };
@@ -154,7 +154,7 @@ export async function courseDocx(course, { fields = PDF_FIELDS } = {}) {
   if (lessons.length) {
     const total = lessons.reduce((a, l) => a + (+l.mins || 0), 0), days = new Set(lessons.map((l) => l.day).filter(Boolean)).size;
     section('Course outline');
-    body.push(para(run([days && `${days} days`, `${lessons.length} lessons`, times && total && fmtMins(total)].filter(Boolean).join(' · '), { color: C.muted, size: 9 }), { after: 120 }));
+    body.push(para(run([days && `${days} days`, `${lessons.length} lessons`, times && total && fmtMins(total)].filter(Boolean).join(' · '), { color: C.muted, size: 9 }), { after: 120, keepNext: true }));
     const rightTab = [{ val: 'right', pos: TEXT_W }];
     let day = null;
     lessons.forEach((l, i) => {
@@ -162,7 +162,7 @@ export async function courseDocx(course, { fields = PDF_FIELDS } = {}) {
         day = l.day;
         const [, tag, name] = l.day.match(DAY) || [null, '', l.day];
         // the day band: a padded tinted bar with the "DAY 1" tag in white on brand red
-        body.push(para('', { after: 0, line: 120, exact: true }));
+        body.push(para('', { after: 0, line: 120, exact: true, keepNext: true }));
         body.push(box(para([tag && run(` ${tag.toUpperCase()} `, { b: true, color: 'FFFFFF', size: 8.5, spacing: 10, shade: C.accent }), tag && run('   ', { size: 11 }), run(name || l.day, { b: true, color: C.accent, size: 11 })].filter(Boolean),
           { after: 0, keepNext: true }), { fill: C.soft, pad: { top: 110, bottom: 110, left: 200, right: 200 }, gap: 60 }));
       } else if (!l.day) day = null;
@@ -178,7 +178,7 @@ export async function courseDocx(course, { fields = PDF_FIELDS } = {}) {
         if (p.kind === 'head') body.push(para(run(p.text, { b: true, color: C.ink, size: 10 }), { left: ind, before: 60, after: 30, keepNext: true }));
         else if (p.kind === 'point') {
           const left = ind + (p.level === 2 ? 280 : 0) + 220;
-          body.push(para([run(p.level === 2 ? '◦' : '•', { color: C.accent, size: 10 }), tab, run(p.text, { color: C.ink2, size: 9.5 })], { left, hanging: 220, after: 30, tabs: [{ val: 'left', pos: left }] }));
+          body.push(para([run(p.level === 2 ? '◦' : '•', { color: C.accent, size: 10 }), tab, ...(leadTerm(p.text) ? [run(leadTerm(p.text)[0], { b: true, color: C.ink, size: 9.5 }), run(leadTerm(p.text)[1], { color: C.ink2, size: 9.5 })] : [run(p.text, { color: C.ink2, size: 9.5 })])], { left, hanging: 220, after: 30, tabs: [{ val: 'left', pos: left }] }));
         } else {
           // exercise box: padded, light orange with a thin outline and a thick orange left edge; title, then its details
           const inner = para([run(p.label.toUpperCase() + '   ', { b: true, color: C.warnInk, size: 10 }), run(p.title, { b: true, color: C.ink, size: 10 })], { after: p.details.length ? 60 : 0 })

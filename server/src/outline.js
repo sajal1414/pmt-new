@@ -136,7 +136,7 @@ export function parseOutline(blocks) {
   const rich = { topics: [], objectives: [] }; // original blocks, to rebuild formatted HTML
   let section = null, topic = null, topHeading = 99, listBase = null;
 
-  const startTopic = (title) => { topic = { title: stripTime(title).replace(/^[-–•\s]+/, ''), mins: minsOf(title), points: [] }; out.topics.push(topic); };
+  const startTopic = (title) => { topic = { title: stripTime(title).replace(/^[-–•\s]+/, ''), mins: minsOf(title), points: [], heads: [] }; out.topics.push(topic); };
   const setValue = (key, value) => {
     const v = clean(value);
     if (!v) return;
@@ -156,7 +156,9 @@ export function parseOutline(blocks) {
     const lv = b.type !== 'li' && b.text.match(/^([^:：]{2,40})[:：]\s*(.+)$/);
     const lvKey = lv && sectionOf(lv[1]);
     if (lvKey && ['name', 'code', 'duration', 'hours', 'skill', 'delivery'].includes(lvKey)) { setValue(lvKey, lv[2]); continue; }
-    const key = looksHeading || b.type === 'p' ? sectionOf(b.text) : null;
+    let key = looksHeading || b.type === 'p' ? sectionOf(b.text) : null;
+    // inside a day / module, a sub-heading like "Overview" or "Introduction" belongs to it, not to the course description
+    if (key === 'description' && section === 'topics' && topic) key = null;
     if (key) {
       section = key; topic = null;
       if (b.type === 'h') topHeading = b.level;
@@ -187,7 +189,7 @@ export function parseOutline(blocks) {
         else if (listBase == null || b.level <= listBase) { listBase ??= b.level; startTopic(b.text); topic.fromList = true; }
         else topic.points.push(b.text);
       } else if (b.type === 'h' && b.level > topHeading) startTopic(b.text);
-      else if (topic) topic.points.push(b.text);
+      else if (topic) { topic.heads.push(topic.points.length); topic.points.push(b.text); } // a plain line under a module: a sub-heading
       else { startTopic(b.text); topic.fromList = true; }
     }
   }
@@ -199,7 +201,7 @@ export function parseOutline(blocks) {
     persona: out.persona.join('\n'), prereqs: out.prereqs.join('\n'),
     topicsHtml: rich.topics.length ? blocksToHtml(rich.topics) : '',
     objectivesHtml: rich.objectives.length ? blocksToHtml(rich.objectives) : '',
-    topics: out.topics.map(({ fromList, ...t }) => t).filter((t) => t.title)
+    topics: out.topics.map(({ fromList, heads, ...t }) => ({ ...t, ...(heads.length && { heads }) })).filter((t) => t.title)
   };
 }
 
@@ -229,13 +231,15 @@ const DAY = /^day\s*\d+\b/i;
  * also records its day ("Day 1: …") so the course page can group lessons by day.
  */
 export function lessonsFromTopics(topics, uid) {
-  const lesson = (t, day = '', lead = []) => ({ id: uid('l'), day, title: t.title, mins: t.mins, video: '', attachment: '', article: [...lead, ...t.points].map((p) => '• ' + p).join('\n') });
+  // points become "• point" lines; sub-headings (heads) stay plain lines, which the course page and PDF show as headings
+  const lines = (t) => t.points.map((p, i) => (t.heads?.includes(i) ? p : '• ' + p));
+  const lesson = (t, day = '', lead = []) => ({ id: uid('l'), day, title: t.title, mins: t.mins, video: '', attachment: '', article: [...lead, ...lines(t)].join('\n') });
   const out = [];
   let day = null, dayPoints = [];
   for (const t of topics) {
     if (DAY.test(t.title)) {
       if (day && dayPoints.length) out.push(lesson(day, day.title)); // a day with notes but no units is a lesson itself
-      day = t; dayPoints = t.points.slice();
+      day = t; dayPoints = lines(t);
       continue;
     }
     out.push(lesson(t, day ? day.title : '', dayPoints)); // day-level notes go on the day's first unit
@@ -260,19 +264,24 @@ export function lessonsFromTopicsText(topics, existing = [], uid) {
   const before = new Map((existing || []).map((l) => [key(l.title), l]));
   const out = [];
   let day = '', cur = null, dayNotes = [];
+  let dayUsed = true; // whether the current day has a lesson yet
   const startLesson = (title) => {
-    const t = stripTime(title).replace(/^[-–•\s]+/, ''), old = before.get(key(t));
+    const full = stripTime(title).replace(/^[-–•\s]+/, '');
+    // a lesson made from a day line drops the repeated "Day N —" (the day is shown beside it)
+    const t = full.replace(/^day\s*\d+\s*[-–—:.)]*\s*/i, '') || full, old = before.get(key(t)) || before.get(key(full));
     cur = { id: old?.id || uid('l'), day, title: t, mins: minsOf(title) || old?.mins || '', video: old?.video || '', attachment: old?.attachment || '', notes: [...dayNotes] };
     dayNotes = [];
+    dayUsed = true;
     out.push(cur);
   };
+  // a day with no lessons of its own (only notes, or nothing at all) is a lesson itself, so no day goes missing
+  const closeDay = () => { if (day && !dayUsed) { const keep = dayNotes; dayNotes = []; startLesson(day); cur.notes = keep; } };
   for (const b of blocks) {
     const text = clean(b.text);
     if (!text) continue;
     if (b.type !== 'li' && /^day\s*\d+\b/i.test(text)) {
-      // a day with notes but no lessons of its own is a lesson itself
-      if (dayNotes.length) { const keep = dayNotes; dayNotes = []; startLesson(day); cur.notes = keep; }
-      day = stripTime(text); cur = null;
+      closeDay();
+      day = stripTime(text); cur = null; dayUsed = false;
       continue;
     }
     const heading = b.type === 'h' || (b.type === 'p' && (b.bold || MODULE.test(text) || NUMBERED.test(text)));
@@ -282,13 +291,12 @@ export function lessonsFromTopicsText(topics, existing = [], uid) {
     else if (day) dayNotes.push(line); // notes under a day before its first lesson go on that lesson
     // text before the first day or lesson is an introduction: not a lesson
   }
-  if (dayNotes.length) { const keep = dayNotes; startLesson(day); cur.notes = keep; }
+  closeDay();
   return out.map(({ notes, ...l }) => ({ ...l, article: notes.join('\n') }));
 }
 
 /** Course fields to save from a parsed outline. Content fields (incl. topics) come from the document; catalog fields only fill blanks. */
 export function outlineToCourse(parsed, existing, uid) {
-  const lessons = lessonsFromTopics(parsed.topics, uid);
   const patch = {};
   if (parsed.description) patch.description = parsed.description;
   // keep the document's formatting (bold, headings, nested lists) when there is any; plain text otherwise
@@ -298,5 +306,5 @@ export function outlineToCourse(parsed, existing, uid) {
   if (parsed.prereqs) patch.prereqs = parsed.prereqs;
   if (parsed.labs.length && !existing?.labConfig) patch.labConfig = parsed.labs.join('; ');
   for (const k of ['name', 'code', 'duration', 'hours', 'skill', 'delivery']) if (parsed[k] !== '' && (existing?.[k] === '' || existing?.[k] == null)) patch[k] = parsed[k];
-  return { patch, lessons };
+  return { patch, lessons: lessonsFromTopics(parsed.topics, uid) };
 }

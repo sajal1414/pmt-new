@@ -38,6 +38,8 @@ export const repeatsDay = (title, day) => {
   const [, , name] = String(day).match(DAY) || [];
   return key(title) === key(day) || (!!name && key(title) === key(name));
 };
+/** "Data Quality — Why it matters…": the term before the dash is shown bold, as in the outline documents. */
+export const leadTerm = (t) => { const m = String(t).match(/^([^—–]{2,60}?)\s+([—–])\s+(.+)$/s); return m ? [m[1], ` ${m[2]} ${m[3]}`] : null; };
 const fmtMins = (m) => (!m ? '' : m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`);
 
 /** Lesson notes -> parts, same rules as the course page: plain lines are sub-headings, "Exercise N:" + "Objective:" form a box. */
@@ -195,6 +197,7 @@ export function coursePdf(course, out, { fields = PDF_FIELDS } = {}) {
   if (has('outline') && !lessons.length && course.topics) { section('Course topics'); rich(course.topics); }
   if (lessons.length) {
     const total = lessons.reduce((a, l) => a + (+l.mins || 0), 0), days = new Set(lessons.map((l) => l.day).filter(Boolean)).size;
+    room(150); // the heading moves with the first day / lesson, never left alone at the foot of a page
     section('Course outline');
     text([days && `${days} days`, `${lessons.length} lessons`, times && total && fmtMins(total)].filter(Boolean).join(' · '), { size: 9, color: C.muted });
     doc.y += 8;
@@ -244,7 +247,9 @@ export function coursePdf(course, out, { fields = PDF_FIELDS } = {}) {
           const ind = p.level === 2 ? 14 : 0;
           room(16);
           text(p.level === 2 ? '◦' : '•', { x: x + ind, width: 10, size: 10, color: C.accent }); doc.y -= doc.currentLineHeight(true);
-          text(p.text, { x: x + ind + 11, width: w - ind - 11, size: 9.5 });
+          const lt = leadTerm(p.text);
+          if (lt) runs([{ text: lt[0], b: true, color: C.ink }, { text: lt[1] }], x + ind + 11, w - ind - 11, 9.5, C.ink2);
+          else text(p.text, { x: x + ind + 11, width: w - ind - 11, size: 9.5 });
           doc.y += 1.5;
         } else {
           // exercise box: label + title, then its details, on a tinted panel with an orange edge
