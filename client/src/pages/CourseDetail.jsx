@@ -579,7 +579,27 @@ export default function CourseDetail({ back = '/courses', create = false }) {
     window.addEventListener('beforeunload', h); return () => window.removeEventListener('beforeunload', h);
   }, [dirty]);
 
-  const set = (k) => (v) => { setDraft((d) => ({ ...d, [k]: v })); setDirty(true); };
+  // editing the Course Topics rebuilds Curriculum & Lessons from them (days, lessons and their points), shortly after
+  // typing stops; lessons keep their videos and attachments. Topics with no days or lessons in them leave the lessons alone.
+  const topicsTimer = useRef(null), draftRef = useRef(null);
+  draftRef.current = draft;
+  const [lessonsSynced, setLessonsSynced] = useState(0); // lessons made from the topics, for the note under the editor
+  const syncLessons = (topics) => {
+    clearTimeout(topicsTimer.current);
+    topicsTimer.current = setTimeout(async () => {
+      try {
+        const r = await api.post('/api/courses/lessons-from-topics', { topics, lessons: draftRef.current?.lessons || [] });
+        if (!r.lessons?.length) { setLessonsSynced(0); return; }
+        setDraft((d) => (d && d.topics === topics ? { ...d, lessons: r.lessons } : d));
+        setLessonsSynced(r.lessons.length);
+      } catch { /* keep the lessons as they are */ }
+    }, 700);
+  };
+  useEffect(() => () => clearTimeout(topicsTimer.current), []);
+  const set = (k) => (v) => {
+    setDraft((d) => ({ ...d, [k]: v })); setDirty(true);
+    if (k === 'topics' && v !== (draft?.topics ?? '')) syncLessons(v);
+  };
   const save = async () => {
     // a new course needs its platform: the course code is made from it
     if (create && !draft.platform) { setErrors({ platform: 'Choose the platform: the course code is made from it.' }); setTab('details'); toast('Choose the platform first'); return false; }
@@ -679,7 +699,10 @@ export default function CourseDetail({ back = '/courses', create = false }) {
           {s.upload && <p className="note" style={{ margin: 0 }}>Type here and format with the toolbar, paste from Word, or upload a Word outline (.docx, .doc). Bold text, headings and bullet levels are kept.</p>}
           {s.picker ? <InstructorPicker value={draft.instructors} onChange={set('instructors')} /> : (
             <div className={s.g}>{s.f.map((f) => f.type === 'rich' ? (
-              <RichText key={f.k} id={'d-' + f.k} labelClass="lbl" label={f.l} placeholder={f.ph} value={draft[f.k]} onChange={set(f.k)} readOnly={readOnly} />
+              <div key={f.k} className="rich-cell">
+                <RichText id={'d-' + f.k} labelClass="lbl" label={f.l} placeholder={f.ph} value={draft[f.k]} onChange={set(f.k)} readOnly={readOnly} />
+                {f.k === 'topics' && lessonsSynced > 0 && <p className="note topics-sync"><Icon name="check" small />Curriculum &amp; Lessons now follows these topics: {lessonsSynced} lesson{lessonsSynced === 1 ? '' : 's'}. Save to keep the change.</p>}
+              </div>
             ) : create && f.k === 'platform' ? (
               // a new course: the platform is chosen from the code categories, and it makes the course code
               <Field key={f.k} id="d-platform" labelClass="lbl" className={f.w || ''} label="Platform" type="select" hideEmpty

@@ -7,7 +7,7 @@ import { loadEnv } from './env.js';
 import { init, load, save, reset, uid, log, backup, storage, DATA_FILE } from './db.js';
 import { STATUSES, ROLES, EMAIL, phoneOk, PHONE_MSG, COURSE_FIELDS, INSTRUCTOR_FIELDS, blankCourse, splitList, customKey, customFieldsOf, cleanExtra, namesLookAlike, cleanOwned } from './constants.js';
 import { readWorkbook, analyse, sampleWorkbook } from './importer.js';
-import { readDocument, parseOutline, matchCourse, outlineToCourse } from './outline.js';
+import { readDocument, parseOutline, matchCourse, outlineToCourse, lessonsFromTopicsText } from './outline.js';
 import { isHtml, sanitizeHtml } from './richtext.js';
 import { coursePdf, certificatePdf, pdfFields } from './pdf.js';
 import { courseDocx } from './docx.js';
@@ -503,6 +503,8 @@ app.put('/api/requests/:id', wrap((req) => {
   if (r.status !== 'New') tellRequester(req, r);
   return r;
 }));
+// the lessons a course's Topics text describes (the course page calls this as the topics are edited); nothing is saved here
+app.post('/api/courses/lessons-from-topics', wrap((req) => ({ lessons: lessonsFromTopicsText(String(req.body.topics || '').slice(0, 200000), Array.isArray(req.body.lessons) ? req.body.lessons.slice(0, 500) : [], uid) })));
 app.get('/api/courses/next-code', wrap((req) => ({ code: nextCode(load(), String(req.query.platform || '').slice(0, 120)) })));
 app.get('/api/courses/:id', wrap((req) => readableCourse(req.user, req.params.id)));
 app.get('/api/courses/:id/pdf', (req, res, next) => {

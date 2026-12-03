@@ -245,6 +245,47 @@ export function lessonsFromTopics(topics, uid) {
   return out;
 }
 
+/**
+ * The course's Topics text (the rich editor's HTML, or plain text) -> its Curriculum & Lessons, so editing the topics
+ * updates the lessons. "Day N: …" lines start a day; bold, heading, numbered or "Module/Unit N" lines are lessons; the
+ * bullets under a lesson are its points (nested bullets stay nested, "Exercise 1: …" + "Objective: …" make an exercise).
+ * Text before the first day or lesson (an introduction) is left out. Each new lesson keeps the video, attachment, id and
+ * time of the existing lesson with the same title. Returns [] when the text has no days or lessons, so callers keep
+ * what they had instead of clearing it.
+ */
+export function lessonsFromTopicsText(topics, existing = [], uid) {
+  const raw = String(topics || '');
+  const blocks = /<\/?(p|h\d|ul|ol|li|strong|br)\b/i.test(raw) ? blocksFromHtml(raw) : blocksFromText(raw);
+  const key = (t) => String(t || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
+  const before = new Map((existing || []).map((l) => [key(l.title), l]));
+  const out = [];
+  let day = '', cur = null, dayNotes = [];
+  const startLesson = (title) => {
+    const t = stripTime(title).replace(/^[-–•\s]+/, ''), old = before.get(key(t));
+    cur = { id: old?.id || uid('l'), day, title: t, mins: minsOf(title) || old?.mins || '', video: old?.video || '', attachment: old?.attachment || '', notes: [...dayNotes] };
+    dayNotes = [];
+    out.push(cur);
+  };
+  for (const b of blocks) {
+    const text = clean(b.text);
+    if (!text) continue;
+    if (b.type !== 'li' && /^day\s*\d+\b/i.test(text)) {
+      // a day with notes but no lessons of its own is a lesson itself
+      if (dayNotes.length) { const keep = dayNotes; dayNotes = []; startLesson(day); cur.notes = keep; }
+      day = stripTime(text); cur = null;
+      continue;
+    }
+    const heading = b.type === 'h' || (b.type === 'p' && (b.bold || MODULE.test(text) || NUMBERED.test(text)));
+    if (b.type !== 'li' && heading) { startLesson(text); continue; }
+    const line = b.type === 'li' ? `${b.level >= 2 ? '   ' : ''}• ${text}` : `• ${text}`;
+    if (cur) cur.notes.push(line);
+    else if (day) dayNotes.push(line); // notes under a day before its first lesson go on that lesson
+    // text before the first day or lesson is an introduction: not a lesson
+  }
+  if (dayNotes.length) { const keep = dayNotes; startLesson(day); cur.notes = keep; }
+  return out.map(({ notes, ...l }) => ({ ...l, article: notes.join('\n') }));
+}
+
 /** Course fields to save from a parsed outline. Content fields (incl. topics) come from the document; catalog fields only fill blanks. */
 export function outlineToCourse(parsed, existing, uid) {
   const lessons = lessonsFromTopics(parsed.topics, uid);

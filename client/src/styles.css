@@ -2667,3 +2667,5 @@ input.auto-code:placeholder-shown{font-family:inherit;font-weight:400;letter-spa
 .imp-cmp tr.diff th[scope=row]{background:var(--warn-soft)}
 .wd-snip{display:inline}
 .imp-upd-go{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.topics-sync{display:flex;align-items:center;gap:6px;margin:6px 0 0;color:var(--ok-ink)}
+.rich-cell{display:flex;flex-direction:column;min-width:0}
