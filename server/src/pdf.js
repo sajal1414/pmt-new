@@ -31,10 +31,17 @@ const BULLET = /^\s*[•\-*]\s*/;
 const EXERCISE = /^(exercise|lab|hands[- ]on(?: lab)?|activity|practical|workshop)\s*(\d+[a-z]?)?\s*[:.\-–—]\s*(.*)$/i;
 const EX_DETAIL = /^(objective|goal|task|outcome|deliverable|scenario|steps?|duration)s?\s*[:\-–—]\s*(.*)$/i;
 const decode = (s) => s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+/** A lesson whose title only repeats its day heading ("Day 1: Introduction" under the Day 1 band): its title isn't shown again. */
+export const repeatsDay = (title, day) => {
+  const key = (v) => String(v || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
+  if (!day || !key(title)) return false;
+  const [, , name] = String(day).match(DAY) || [];
+  return key(title) === key(day) || (!!name && key(title) === key(name));
+};
 const fmtMins = (m) => (!m ? '' : m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`);
 
 /** Lesson notes -> parts, same rules as the course page: plain lines are sub-headings, "Exercise N:" + "Objective:" form a box. */
-function noteParts(text) {
+export function noteParts(text) {
   const parts = [];
   for (const raw of String(text || '').split('\n')) {
     if (!raw.trim()) continue;
@@ -49,7 +56,7 @@ function noteParts(text) {
 }
 
 /** Sanitized rich HTML (p, h4, ul/ol/li, strong/em/u, br) -> blocks of styled runs. Plain text -> bullets/paragraphs. */
-function richBlocks(value) {
+export function richBlocks(value) {
   if (!isHtml(value)) {
     return String(value || '').split('\n').filter((l) => l.trim()).map((l) => {
       const bullet = BULLET.test(l);
@@ -191,8 +198,8 @@ export function coursePdf(course, out, { fields = PDF_FIELDS } = {}) {
     section('Course outline');
     text([days && `${days} days`, `${lessons.length} lessons`, times && total && fmtMins(total)].filter(Boolean).join(' · '), { size: 9, color: C.muted });
     doc.y += 8;
-    // no days/units: a compact bullet list instead of numbered circles
-    const compact = !days, ind = compact ? 14 : 26;
+    // no days/units: a compact bullet list; with days, plain bold titles (they carry their own numbers, "1. Introduction")
+    const compact = !days, ind = 14;
     let day = null;
     lessons.forEach((l, i) => {
       if ((l.day || '') !== (day || '') && l.day) {
@@ -215,19 +222,20 @@ export function coursePdf(course, out, { fields = PDF_FIELDS } = {}) {
 
       // lesson heading
       const parts = noteParts(l.article).filter((p) => (p.kind === 'head' || p.kind === 'point' ? has('notes') : has('exercises')));
+      const repeat = !compact && repeatsDay(l.title, l.day); // the day band already says it
+      if (!repeat) {
       room(compact ? 16 : 40);
       const y = doc.y;
       if (compact) {
         doc.circle(L + 4, y + 6.5, 2.2).fill(C.accent);
         text(l.title, { x: L + ind, y, width: W - ind - (times && l.mins ? 70 : 0), size: 10, color: C.ink });
       } else {
-        doc.circle(L + 9, y + 7, 9).fill(C.accent);
-        text(String(i + 1), { x: L, y: y + 2.5, width: 18, size: 8.5, font: F.b, color: '#FFFFFF', opts: { align: 'center' } });
-        text(l.title, { x: L + ind, y, width: W - ind - 70, size: 11, font: F.b, color: C.ink });
+        text(l.title, { x: L, y, width: W - 70, size: 11, font: F.b, color: C.ink });
       }
       const afterTitle = doc.y;
       if (times && l.mins) text(fmtMins(l.mins), { x: L + W - 70, y: y + (compact ? 0.5 : 1), width: 70, size: compact ? 8.5 : 9, color: C.muted, opts: { align: 'right' } });
       doc.y = afterTitle + (compact ? 1 : 4);
+      }
 
       for (const p of parts) {
         const x = L + ind, w = W - ind;

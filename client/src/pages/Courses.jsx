@@ -173,7 +173,7 @@ export default function Courses() {
           <b><span className="num">{sel.size}</span> course{sel.size === 1 ? '' : 's'} selected</b>
           {!allOn && rows.length > 0 && <button className="linkbtn" onClick={toggleAll}>Select all {rows.length} listed</button>}
           <span className="grow" />
-          <button className="btn sm primary" onClick={() => setPdfFor(picked.map((c) => c.id))}><Icon name="download" small />{picked.length === 1 ? 'Download PDF' : `Download ${picked.length} PDFs (ZIP)`}</button>
+          <button className="btn sm primary" onClick={() => setPdfFor(picked.map((c) => c.id))}><Icon name="download" small />{picked.length === 1 ? 'Download PDF / Word' : `Download ${picked.length} (PDF / Word)`}</button>
           <button className="btn sm" onClick={() => setAssignIds(picked.map((c) => c.id))}><Icon name="people" small />Assign instructors</button>
           <button className="btn sm" onClick={() => setCatalog(true)}><Icon name="book" small />Catalog</button>
           <button className="btn sm" onClick={() => downloadText(csvOf(picked), `atlas-courses-selected-${new Date().toISOString().slice(0, 10)}.csv`)}><Icon name="table" small />Export CSV</button>
@@ -183,7 +183,7 @@ export default function Courses() {
       )}
       <DataTable cols={cols} rows={rows} noun="courses" rowClass={(c) => (isChild(c) ? 'cv-child' : '')} sort={sort} onSort={(k) => setSort((s) => ({ key: k, dir: s.key === k ? -s.dir : 1 }))}
         page={page} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1); }}
-        actions={(c) => <button type="button" onClick={() => setPdfFor([c.id])} aria-label={'Download PDF of ' + c.name} title="Download PDF"><Icon name="download" small /></button>}
+        actions={(c) => <button type="button" onClick={() => setPdfFor([c.id])} aria-label={'Download PDF or Word of ' + c.name} title="Download PDF or Word"><Icon name="download" small /></button>}
         empty={<EmptyState title={courses.length ? 'No courses match these filters' : 'No courses yet'} text={active ? 'Try a different search, or clear the filters.' : 'Add one, or bring in a spreadsheet with Bulk import.'}
           action={active ? <button className="btn sm" onClick={() => setParams({}, { replace: true })}>Clear filters</button> : <button className="btn sm primary" onClick={() => nav('/courses/new')}><Icon name="plus" small />New course</button>} />} />
       <Dialog open={confirmDel} onClose={() => !deleting && setConfirmDel(false)} title={`Delete ${sel.size} course${sel.size === 1 ? '' : 's'}?`}

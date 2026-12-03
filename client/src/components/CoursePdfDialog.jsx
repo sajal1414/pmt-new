@@ -22,26 +22,27 @@ const write = (v) => { try { localStorage.setItem('atlas-pdf-fields', JSON.strin
 export default function CoursePdfDialog({ ids, onClose }) {
   const toast = useToast();
   const [fields, setFieldsState] = useState(read);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(''); // the format being made: 'pdf' | 'docx'
   const setFields = (v) => { setFieldsState(v); write(v); };
   const flip = (k) => setFields(fields.includes(k) ? fields.filter((x) => x !== k) : [...fields, k]);
   const n = ids?.length || 0;
-  const download = async () => {
-    setBusy(true);
+  const download = async (format) => {
+    setBusy(format);
     try {
-      const got = await downloadCoursePdfs(ids, fields.length === ALL.length ? undefined : fields);
-      if (got > 1) toast(`Downloaded ${got} course PDFs`);
+      const got = await downloadCoursePdfs(ids, fields.length === ALL.length ? undefined : fields, format);
+      if (got > 1) toast(`Downloaded ${got} course ${format === 'docx' ? 'Word documents' : 'PDFs'}`);
       onClose();
-    } catch (e) { toast(e.message); } finally { setBusy(false); }
+    } catch (e) { toast(e.message); } finally { setBusy(''); }
   };
   return (
-    <Dialog open={!!ids} onClose={onClose} wide title={n > 1 ? `Download ${n} course PDFs` : 'Download course PDF'} subtitle="Choose what to include. The course name is always shown."
+    <Dialog open={!!ids} onClose={onClose} wide title={n > 1 ? `Download ${n} courses` : 'Download course'} subtitle="As a PDF or a Word document you can edit. Choose what to include; the course name is always shown."
       footer={<>
         <button className="btn sm" onClick={() => setFields(ALL)} disabled={fields.length === ALL.length}><Icon name="check" small />Select all</button>
         <button className="btn sm" onClick={() => setFields([])} disabled={!fields.length}><Icon name="x" small />Clear all</button>
         <span className="grow" />
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={busy || !n} onClick={download}><Icon name="download" small />{busy ? 'Creating…' : n > 1 ? `Download ${n} PDFs (ZIP)` : 'Download PDF'}</button>
+        <button className="btn" disabled={!!busy || !n} onClick={() => download('docx')} title="A Word document (.docx) you can edit"><Icon name="file" small />{busy === 'docx' ? 'Creating…' : n > 1 ? `Download ${n} Word (ZIP)` : 'Download Word'}</button>
+        <button className="btn primary" disabled={!!busy || !n} onClick={() => download('pdf')}><Icon name="download" small />{busy === 'pdf' ? 'Creating…' : n > 1 ? `Download ${n} PDFs (ZIP)` : 'Download PDF'}</button>
       </>}>
       <div className="form" style={{ gridTemplateColumns: '1fr' }}>
         {GROUPS.map(([title, list]) => {

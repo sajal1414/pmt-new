@@ -10,6 +10,7 @@ import { readWorkbook, analyse, sampleWorkbook } from './importer.js';
 import { readDocument, parseOutline, matchCourse, outlineToCourse } from './outline.js';
 import { isHtml, sanitizeHtml } from './richtext.js';
 import { coursePdf, certificatePdf, pdfFields } from './pdf.js';
+import { courseDocx } from './docx.js';
 import { catalogPdf, catalogXlsx, CATALOG_FIELDS, CATALOG_DEFAULTS } from './catalog.js';
 import JSZip from 'jszip';
 import { PassThrough } from 'node:stream';
@@ -514,6 +515,17 @@ app.get('/api/courses/:id/pdf', (req, res, next) => {
   const fields = req.query.fields == null ? undefined : pdfFields(String(req.query.fields).split(','));
   try { coursePdf(c, res, { fields }); } catch (e) { next(e); }
 });
+// the same course as a Word document (?fields= as for the PDF)
+const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+app.get('/api/courses/:id/docx', wrap(async (req, res) => {
+  const c = readableCourse(req.user, req.params.id);
+  const name = `${c.code} - ${c.name}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) + '.docx';
+  const fields = req.query.fields == null ? undefined : pdfFields(String(req.query.fields).split(','));
+  const buf = await courseDocx(c, { fields });
+  res.setHeader('Content-Type', DOCX_TYPE);
+  res.setHeader('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  res.send(buf);
+}));
 // the course catalog as one PDF, grouped Vendor > Platform > Portfolio > Product (all courses, or the ids sent)
 app.post('/api/courses/catalog-pdf', (req, res, next) => {
   try {
@@ -532,7 +544,7 @@ app.post('/api/courses/catalog-pdf', (req, res, next) => {
     if (excel) res.send(catalogXlsx(list, opts)); else catalogPdf(list, opts, res);
   } catch (e) { next(e); }
 });
-// several course PDFs at once, as one ZIP (bulk download on the Courses page)
+// several course PDFs (or Word documents, format: 'docx') at once, as one ZIP (bulk download on the Courses page)
 const pdfBuffer = (c, opts) => new Promise((resolve, reject) => {
   const out = new PassThrough(), parts = [];
   out.on('data', (b) => parts.push(b)); out.on('end', () => resolve(Buffer.concat(parts))); out.on('error', reject);
@@ -543,16 +555,16 @@ app.post('/api/courses/pdf-zip', wrap(async (req, res) => {
   const list = visibleCourses(req.user, d.courses.filter((c) => ids.includes(c.id)));
   if (!list.length) throw new HttpError(422, 'Select at least one course.');
   if (list.length > 300) throw new HttpError(422, 'Select up to 300 courses at a time.');
-  const zip = new JSZip(), used = new Set(), opts = { fields: req.body.fields == null ? undefined : pdfFields(req.body.fields) };
+  const zip = new JSZip(), used = new Set(), opts = { fields: req.body.fields == null ? undefined : pdfFields(req.body.fields) }, word = req.body.format === 'docx';
   for (const c of list) {
     let name = `${c.code} - ${c.name}`.replace(/[\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
     while (used.has(name.toLowerCase())) name += ' (2)';
     used.add(name.toLowerCase());
-    zip.file(name + '.pdf', await pdfBuffer(c, opts));
+    zip.file(name + (word ? '.docx' : '.pdf'), word ? await courseDocx(c, opts) : await pdfBuffer(c, opts));
   }
   const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
   res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="atlas-courses-${list.length}-${new Date().toISOString().slice(0, 10)}.zip"`);
+  res.setHeader('Content-Disposition', `attachment; filename="hazdemy-courses-${word ? 'word-' : ''}${list.length}-${new Date().toISOString().slice(0, 10)}.zip"`);
   res.send(buf);
 }));
 app.post('/api/courses', wrap((req, res) => {
