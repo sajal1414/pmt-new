@@ -53,6 +53,7 @@ export default function Users() {
   const [size, setSize] = useState(20);
   const [form, setForm] = useState(null);
   const [del, setDel] = useState(null);
+  const [reset2, setReset2] = useState(null); // user whose 2-step verification is being reset
   const [error, setError] = useState('');
   const rows = useMemo(() => { const s = q.trim().toLowerCase(); return sortRows(users.filter((u) => !s || [u.name, u.email, u.role].join(' ').toLowerCase().includes(s)), sort); }, [users, q, sort]);
   const admins = users.filter((u) => u.role === 'Admin').length;
@@ -60,7 +61,8 @@ export default function Users() {
     { key: 'name', label: 'Name', sortable: true, tdClass: 'strong', render: (u) => <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span className="avatar" style={{ width: 30, height: 30, fontSize: 12, ...(u.role === 'Admin' ? {} : { background: 'var(--accent-soft)', color: 'var(--accent-ink)' }) }}>{initials(u.name || u.email)}</span>{u.name || '—'}</span> },
     { key: 'email', label: 'Email', sortable: true },
     { key: 'role', label: 'Role', sortable: true, render: (u) => <span className={`pill ${u.role === 'Admin' ? 'red' : 'gone'}`}>{u.role}</span> },
-    { key: 'status', label: 'Status', sortable: true, render: (u) => <span className={`pill ${u.status === 'Active' ? 'ok' : 'warn'}`}><span className="d" />{u.status}</span> }
+    { key: 'status', label: 'Status', sortable: true, render: (u) => <span className={`pill ${u.status === 'Active' ? 'ok' : 'warn'}`}><span className="d" />{u.status}</span> },
+    { key: 'twoStep', label: '2-step', sortable: true, render: (u) => (u.twoStep ? <span className="pill ok" title="Signs in with an authenticator app"><Icon name="shield" small />On</span> : <span className={`pill ${u.twoStepSetup ? 'warn' : 'gone'}`} title={u.twoStepSetup ? 'Required: they set it up at their next sign-in' : 'Not turned on'}>{u.twoStepSetup ? 'Set up at next sign-in' : 'Off'}</span>) }
   ];
   const toDelete = users.find((u) => u.id === del);
   return (
@@ -75,10 +77,14 @@ export default function Users() {
       <DataTable cols={cols} rows={rows} noun="users" sort={sort} onSort={(k) => setSort((s) => ({ key: k, dir: s.key === k ? -s.dir : 1 }))} page={page} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1); }}
         actions={(u) => <>
           {u.status === 'Pending approval' && <button onClick={async () => { try { await api.post(`/api/users/${u.id}/approve`); await reload(['users', 'activity']); toast('Approved ' + (u.name || u.email)); } catch (e) { setError(e.message); } }} aria-label={'Approve ' + (u.name || u.email)} title="Approve sign-up"><Icon name="check" small /></button>}
+          {u.twoStep && <button onClick={() => setReset2(u)} aria-label={'Reset 2-step verification for ' + (u.name || u.email)} title="Reset 2-step (lost phone)"><Icon name="shield" small /></button>}
           <button onClick={() => setForm({ record: u })} aria-label={'Edit ' + (u.name || u.email)} title="Edit"><Icon name="edit" small /></button>
           {!(u.role === 'Admin' && admins < 2) && <button className="del" onClick={() => setDel(u.id)} aria-label={'Delete ' + (u.name || u.email)} title="Delete"><Icon name="trash" small /></button>}
         </>}
         empty={<EmptyState title="No users match" text="Try a different search." />} />
+      <Confirm open={!!reset2} title="Reset 2-step verification?" confirmLabel="Reset 2-step" onClose={() => setReset2(null)}
+        message={reset2 ? `For a lost or new phone. ${reset2.name || reset2.email} signs in with just their password next time${reset2.role === 'Admin' ? ' and must set up their authenticator app again' : ''}. Their backup codes and trusted devices stop working.` : ''}
+        onConfirm={async () => { try { await api.post(`/api/users/${reset2.id}/2step/reset`); await reload(['users']); toast('2-step verification reset for ' + (reset2.name || reset2.email)); } catch (e) { setError(e.message); } setReset2(null); }} />
       <UserForm open={!!form} record={form?.record} onClose={() => setForm(null)} />
       <Confirm open={!!toDelete} title="Delete user?" message={toDelete ? `This removes ${toDelete.name || toDelete.email} from Hazdemy.` : ''} confirmLabel="Delete user" onClose={() => setDel(null)}
         onConfirm={async () => { try { await api.del('/api/users/' + del); await reload(['users', 'activity']); toast('Deleted ' + (toDelete.name || toDelete.email)); } catch (e) { setError(e.message); } setDel(null); }} />

@@ -1,6 +1,7 @@
 // Learner area API (/api/learn/*). A learner is a user with role "Learner" linked to a student record
 // (user.studentId); admins can look at any student with ?as=<studentId>.
 import { isoDay, certNumber, certSigners } from './learning.js';
+import { priceKind } from './constants.js';
 import { certificatePdf } from './pdf.js';
 import { createCheckout, getCheckout, verifyWebhook, toMinor } from './payments.js';
 import { isHttps } from './security.js';
@@ -52,7 +53,7 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
     const r = R.get(c.id), batches = upcomingBatches(c);
     const next = batches[0] && publicBatch(batches[0]);
     return { id: c.id, code: c.code, name: c.name, platform: c.platform || 'Other', product: c.product, level: LEVEL[c.skill] || 'Beginner', lessons: (c.lessons || []).length, hours: hoursOf(c),
-      price: +c.price || 0, rating: r ? Math.round((r.sum / r.n) * 10) / 10 : null, ratings: r ? r.n : 0, instructor: instructorFor(d, c), description: plain(c.description).slice(0, 220),
+      price: priceKind(c) === 'paid' ? +c.price : 0, free: priceKind(c) === 'free', rating: r ? Math.round((r.sum / r.n) * 10) / 10 : null, ratings: r ? r.n : 0, instructor: instructorFor(d, c), description: plain(c.description).slice(0, 220),
       learners: (d.enrollments || []).filter((e) => e.courseId === c.id).length, wishlisted: s ? s.wishlist.includes(c.id) : false,
       nextBatch: next || null, batches: batches.length, ...custom(d, c) };
   };
@@ -179,7 +180,7 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
     return d.courses.filter((c) => c.status && !['Retired', 'Backlog'].includes(c.status)).map((c) => ({
       id: c.id, code: c.code, name: c.name, status: c.status, published: learnerSees(d, c),
       area: c.platform || 'Other', product: c.product || '', portfolio: c.portfolio || '', level: c.skill || 'Foundational',
-      days: +c.duration || 0, hours: hoursOf(c), delivery: c.delivery || '', price: c.price || '',
+      days: +c.duration || 0, hours: hoursOf(c), delivery: c.delivery || '', price: priceKind(c) === 'paid' ? c.price : '', free: priceKind(c) === 'free',
       prereqs: plain(c.prereqs).trim(), audience: plain(c.persona).trim(), certification: plain(c.certification).trim(), labs: plain(c.labConfig).trim(),
       rating: R.has(c.id) ? Math.round((R.get(c.id).sum / R.get(c.id).n) * 10) / 10 : null, learners: (d.enrollments || []).filter((e) => e.courseId === c.id).length
     }));
@@ -256,6 +257,8 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
       ...card(d, c, R, s), status: c.status, delivery: c.delivery, duration: c.duration, objectives: c.objectives || '', topics: c.topics || '', prereqs: c.prereqs || '', persona: c.persona || '', fullDescription: c.description || '',
       lessons: (c.lessons || []).map((l) => ({ id: l.id, day: l.day || '', title: l.title, mins: l.mins, opensOn: opens[l.id] || '', ...(e ? { article: l.article || '', video: l.video || '', attachment: l.attachment || '', qa: (l.qa || []).map(({ q, a }) => ({ q, a })) } : { qaCount: (l.qa || []).length }) })),
       enrollment: e ? { id: e.id, progress: progressOf(e, c), done: e.done || [], completed: e.completed, deadline: e.deadline || '', source: e.source || (e.amount ? 'purchase' : 'assigned'), enrolled: e.enrolled, payment: e.paymentStatus || '',
+        // where the class meets: their batch's link, else the course's; only enrolled learners get it
+        meetingLink: batch?.meetingLink || c.meetingLink || '',
         batch: batch ? { id: batch.id, startDate: batch.startDate, endDate: batch.endDate, timeZone: batch.timeZone, today: todayIn(batch.timeZone) } : null } : null,
       schedule: upcomingBatches(c).map(publicBatch), versions: family(d, c),
       reviews, myReview: (d.reviews || []).find((v) => v.studentId === s.id && v.courseId === c.id) || null
@@ -302,7 +305,8 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
   };
   const book = (b, s, e) => { if (!b) return; e.batchId = b.id; const m = String(s.email).toLowerCase(); if (!(b.learners ||= []).includes(m)) b.learners.push(m); };
   app.post('/api/learn/checkout', wrap(async (req, res) => {
-    const { d, s } = learner(req), c = buyable(d, s, String(req.body.courseId || '')), cfg = payConfig(d), price = +c.price || 0;
+    const { d, s } = learner(req), c = buyable(d, s, String(req.body.courseId || '')), cfg = payConfig(d), price = priceKind(c) === 'paid' ? +c.price : 0;
+    if (priceKind(c) === 'free') throw new HttpError(422, 'This course is free. Use “Enroll for free”.');
     const b = chosenBatch(c, req.body.batchId);
     d.payments ||= [];
     // every course is paid: one without a price can't be bought yet, the learner asks for details instead
@@ -321,6 +325,18 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
     pay.orderId = session.id;
     d.payments.push(pay); save();
     return { url: session.url };
+  }));
+
+  // a free course: enrol straight away, on the chosen batch when it has batches; no payment
+  app.post('/api/learn/enroll-free', wrap((req, res) => {
+    const { d, s } = learner(req), c = buyable(d, s, String(req.body.courseId || ''));
+    if (priceKind(c) !== 'free') throw new HttpError(422, 'This course isn’t free. Enroll through checkout.');
+    const b = chosenBatch(c, req.body.batchId);
+    const e = enroll(d, s, c, { source: 'free', amount: 0 });
+    book(b, s, e);
+    log(`${s.name} enrolled in ${c.name} (free)`); save();
+    res.status(201);
+    return { enrolled: true, enrollmentId: e.id };
   }));
 
   /**

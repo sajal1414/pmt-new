@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon.jsx';
+import { TwoStepDialog } from '../components/TwoStep.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { api } from '../api.js';
 import { useTeach, Avatar, ago, ErrorNote } from './lib.jsx';
@@ -49,6 +50,7 @@ export default function TeachLayout() {
   const nav = useNavigate();
   const loc = useLocation();
   const [pop, setPop] = useState(null); // 'bell' | 'user'
+  const [twoStep, setTwoStep] = useState(false); // the 2-step verification window
   const [drawer, setDrawer] = useState(false);
   // same sidebar behaviour as the admin area: collapse to icons on desktop, drawer on phones
   const [collapsed, setCollapsed] = useState(read('atlas-collapsed') === '1');
@@ -112,11 +114,13 @@ export default function TeachLayout() {
                 <span className="who"><b>{inst?.name || user.name}</b><span>Instructor</span></span>
                 <Icon name="down" small />
               </button>
+              <TwoStepDialog open={twoStep} onClose={() => setTwoStep(false)} />
               {pop === 'user' && (
                 <div className="t-pop right menu">
                   <div style={{ padding: '6px 8px 8px' }}><b>{user.name || user.email}</b><div className="note">{user.email}</div></div><hr />
                   <button onClick={() => { setPop(null); nav(link('/teach/profile')); }}><Icon name="gear" small />Profile &amp; Settings</button>
                   {[['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['system', 'monitor', 'Match system']].map(([t, ic, l]) => <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)}><Icon name={ic} small />{l}</button>)}
+                  <button onClick={() => { setPop(null); setTwoStep(true); }}><Icon name="shield" small />2-step verification{user.twoStep ? <span className="ts-on">On</span> : null}</button>
                   <hr /><button onClick={logout}><Icon name="out" small />Sign out</button>
                 </div>
               )}

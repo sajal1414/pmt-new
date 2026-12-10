@@ -35,6 +35,9 @@ function SecurityCard({ f, set, err }) {
         <Field id="st-lock" label="Lock an account after (wrong passwords)" type="number" value={f.lockAfter} onChange={(v) => set('lockAfter')(v)} error={err.lockAfter} />
         <Field id="st-lockm" label="Lock for (minutes)" type="number" value={f.lockMinutes} onChange={(v) => set('lockMinutes')(v)} error={err.lockMinutes} />
       </div>
+      <Field id="st-2step" label="Require 2-step verification (authenticator app) for" type="select" hideEmpty value={f.twoStepRequired || 'admins'} onChange={(v) => set('twoStepRequired')(v)} error={err.twoStepRequired}
+        options={[{ value: 'off', label: 'No one (people can still turn it on themselves)' }, { value: 'admins', label: 'Admins' }, { value: 'staff', label: 'Admins and instructors' }, { value: 'everyone', label: 'Everyone, learners too' }]} />
+      <p className="note" style={{ margin: '-6px 0 0' }}>People it’s required for set it up at their next sign-in. Anyone can turn it on from their account menu → 2-step verification.</p>
       <Toggle id="st-rem" label="Allow “Remember me” (stay signed in for 30 days)" hint="Turn off to make everyone sign in again after the time above." checked={f.allowRemember} onChange={set('allowRemember')} />
       {data?.locked.length > 0 && (
         <div className="sec-locked"><b>Locked accounts</b>

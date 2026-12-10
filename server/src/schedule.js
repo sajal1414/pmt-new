@@ -7,7 +7,10 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** The learners' emails on a batch: a list or text split on commas, spaces or new lines; tidied, without repeats. */
 export const batchEmails = (v) => [...new Set((Array.isArray(v) ? v : String(v || '').split(/[\s,;]+/)).map((x) => String(x).trim().replace(/^mailto:/i, '').toLowerCase()).filter(Boolean))];
 /** A batch as learners and websites see it: no internal notes, no learner list. */
-export const publicBatch = ({ notes, learners, auto, ...b }) => ({ ...b, booked: (learners || []).length });
+// the meeting link is only for learners enrolled on the batch (see the learner course page), never public
+export const publicBatch = ({ notes, learners, auto, meetingLink, ...b }) => ({ ...b, booked: (learners || []).length });
+/** A Zoom (or Teams, Meet…) link: a full https:// web address. */
+export const isMeetingLink = (v) => { try { const u = new URL(String(v)); return u.protocol === 'https:' && !!u.hostname.includes('.'); } catch { return false; } };
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const validZone = (tz) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return !!tz; } catch { return false; } };
@@ -49,7 +52,7 @@ export function cleanSchedules(list, uid, errors) {
       days: String(s.days || '').trim().slice(0, 60), mode: SCHEDULE_MODES.includes(s.mode) ? s.mode : 'Virtual',
       location: String(s.location || '').trim().slice(0, 200), instructor: String(s.instructor || '').trim().slice(0, 120),
       seats: s.seats === '' || s.seats == null ? '' : Math.max(0, Math.round(+s.seats) || 0),
-      status: SCHEDULE_STATUSES.includes(s.status) ? s.status : 'Open', notes: String(s.notes || '').trim().slice(0, 1000),
+      status: SCHEDULE_STATUSES.includes(s.status) ? s.status : 'Open', notes: String(s.notes || '').trim().slice(0, 1000), meetingLink: String(s.meetingLink || '').trim().slice(0, 500),
       learners: batchEmails(s.learners).slice(0, 1000), ...(s.auto ? { auto: true } : {})
     };
     const badEmail = b.learners.find((x) => !EMAIL.test(x));
@@ -61,6 +64,7 @@ export function cleanSchedules(list, uid, errors) {
     else if (!validZone(b.timeZone)) bad = 'choose a time zone';
     else if (!/sat|sun|weekend/i.test(b.days) && [b.startDate, b.endDate].some((x) => [0, 6].includes(new Date(x + 'T12:00:00Z').getUTCDay()))) bad = 'it starts or ends on a Saturday or Sunday: choose weekdays, or put Sat or Sun in Class days for a weekend batch';
     else if (!/sat|sun|weekend/i.test(b.days) && overWeekend(b.startDate, b.endDate)) bad = 'it runs over a Saturday and Sunday: start it earlier in the week so it ends by Friday';
+    else if (b.meetingLink && !isMeetingLink(b.meetingLink)) bad = 'the meeting link must be a web address starting with https://';
     else if (badEmail) bad = `“${badEmail}” isn’t an email address`;
     if (bad && !errors.schedules) errors.schedules = `${n}: ${bad}.`;
     out.push(b);

@@ -53,12 +53,14 @@ export function useLearnData(path, extra = {}) {
   return { ...state, reload: load, setData: (fn) => setState((s) => ({ ...s, data: typeof fn === 'function' ? fn(s.data) : fn })) };
 }
 
-/** Price in the payment currency (from server/.env). No courses are free: a course without a price is "Price on request". */
-export const hasPrice = (c) => +c?.price > 0;
+/** Price in the payment currency (from server/.env). A course is Free, has a price (paid through Stripe), or has none yet: "Price on request". */
+export const isFree = (c) => !!c?.free;
+/** The course can be enrolled in now: it's free or has a price (otherwise learners ask for details). */
+export const hasPrice = (c) => isFree(c) || +c?.price > 0;
 export function usePrice() {
   const { summary } = useLearn();
   const currency = summary?.payments?.currency || 'USD';
-  return useCallback((n) => (!(+n > 0) ? 'Price on request' : new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(+n)), [currency]);
+  return useCallback((n, free) => (free ? 'Free' : !(+n > 0) ? 'Price on request' : new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(+n)), [currency]);
 }
 export const firstName = (n) => String(n || '').replace(/^(dr|mr|mrs|ms|prof)\.?\s+/i, '').split(' ')[0];
 export const hoursLabel = (h) => (!h ? '—' : h < 1 ? `${Math.round(h * 60)} min` : `${Math.round(h * 10) / 10} hours`);
@@ -110,22 +112,23 @@ export function CourseCard({ c, onChanged, versions = [] }) {
           <button key={v.id} type="button" className="l-vchip" title={v.name} onClick={(e) => { e.stopPropagation(); nav(q('/learn/courses/' + v.id)); }}>{v.customFor}</button>
         ))}{versions.length > 2 && <span className="note">+{versions.length - 2} more</span>}</span>}
         <div className="l-cfoot">
-          <b className={`l-price${hasPrice(c) ? '' : ' ask'}`}>{price(c.price)}</b>
+          <b className={`l-price${isFree(c) ? ' free' : hasPrice(c) ? '' : ' ask'}`}>{price(c.price, c.free)}</b>
           {c.enrolled ? <button className="btn sm" onClick={(e) => { e.stopPropagation(); nav(q('/learn/courses/' + c.id)); }}>Continue</button>
             : !hasPrice(c) ? <button className="btn sm l-enroll" onClick={(e) => { e.stopPropagation(); nav(q('/learn/courses/' + c.id, { ask: 'details' })); }}>Ask for details</button>
             : c.nextBatch ? <button className="btn sm l-enroll" onClick={(e) => { e.stopPropagation(); nav(q('/learn/courses/' + c.id, { tab: 'schedule' })); }}>Choose batch</button>
-            : <button className="btn sm l-enroll" onClick={(e) => { e.stopPropagation(); setBuy(true); }}>Enroll</button>}
+            : <button className="btn sm l-enroll" onClick={(e) => { e.stopPropagation(); setBuy(true); }}>{isFree(c) ? 'Enroll free' : 'Enroll'}</button>}
         </div>
       </div>
-      <Checkout course={buy ? c : null} onClose={() => setBuy(false)} />
+      <Checkout course={buy ? c : null} onClose={() => setBuy(false)} onEnrolled={() => nav(q('/learn/courses/' + c.id))} />
     </article>
   );
 }
 
-/* ---------- checkout: Stripe only, and only for courses with a price ---------- */
+/* ---------- checkout: Stripe for a course with a price; a free course is enrolled straight away ---------- */
 // Paying leaves for Stripe's hosted page; Stripe sends the learner back to the course page with ?paid=<session>,
 // where the Course page asks the server to confirm it (see Course.jsx). There is no cash on delivery or pay-later.
-export function Checkout({ course, batch, onClose }) {
+export function Checkout({ course, batch, onClose, onEnrolled }) {
+  const toast = useToast();
   const { q, summary, admin } = useLearn();
   const price = usePrice();
   const cfg = summary?.payments || { stripe: false };
@@ -133,6 +136,14 @@ export function Checkout({ course, batch, onClose }) {
   const [error, setError] = useState('');
   useEffect(() => { if (course) { setBusy(false); setError(''); } }, [course]);
   if (!course || !hasPrice(course)) return null;
+  const free = isFree(course);
+  const joinFree = async () => {
+    setBusy(true); setError('');
+    try {
+      await api.post(q('/api/learn/enroll-free'), { courseId: course.id, batchId: batch?.id });
+      toast('You’re enrolled!'); onClose?.(); onEnrolled?.();
+    } catch (x) { setError(x.message); setBusy(false); }
+  };
   const pay = async () => {
     setBusy(true); setError('');
     try {
@@ -141,12 +152,15 @@ export function Checkout({ course, batch, onClose }) {
     } catch (x) { setError(x.message); setBusy(false); }
   };
   return (
-    <Dialog open onClose={onClose} title="Checkout" subtitle={course.name}
-      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={pay} disabled={busy || !cfg.stripe}><Icon name="lock" small />{busy ? 'Taking you to payment…' : `Pay ${price(course.price)}`}</button></>}>
+    <Dialog open onClose={onClose} title={free ? 'Enroll for free' : 'Checkout'} subtitle={course.name}
+      footer={<><button className="btn" onClick={onClose}>Cancel</button>{free
+        ? <button className="btn primary" onClick={joinFree} disabled={busy}><Icon name="check" small />{busy ? 'Enrolling…' : 'Enroll for free'}</button>
+        : <button className="btn primary" onClick={pay} disabled={busy || !cfg.stripe}><Icon name="lock" small />{busy ? 'Taking you to payment…' : `Pay ${price(course.price)}`}</button>}</>}>
       <div className="l-co" onClick={(e) => e.stopPropagation()}>
-        <div className="l-co-course"><CourseThumb course={course} /><div><b>{course.name}</b><span className="note">{course.instructor?.name} · {course.lessons} lessons · {hoursLabel(course.hours)}</span></div><b className="l-price big">{price(course.price)}</b></div>
+        <div className="l-co-course"><CourseThumb course={course} /><div><b>{course.name}</b><span className="note">{course.instructor?.name} · {course.lessons} lessons · {hoursLabel(course.hours)}</span></div><b className={`l-price big${free ? ' free' : ''}`}>{price(course.price, free)}</b></div>
         {batch && <p className="l-co-batch"><Icon name="cal" small /><span>Batch: <b>{dateRange(batch)}</b> · {clock(batch.startTime)} – {clock(batch.endTime)} {timesIn(batch, batch.timeZone).abbr} · {batch.mode}</span></p>}
-        {cfg.stripe
+        {free ? <p className="note" style={{ margin: 0 }}><Icon name="check" small /> This course is free. You’ll be enrolled straight away, with no payment.</p>
+          : cfg.stripe
           ? <p className="note" style={{ margin: 0 }}><Icon name="lock" small /> You’ll pay on Stripe’s secure page by card or another method, then come straight back here, enrolled.{cfg.testMode ? ' (Test mode: no real money moves.)' : ''}</p>
           : <p className="note" style={{ margin: 0 }}>Online payment isn’t available right now. Please try again later or contact us.</p>}
         {admin && <p className="note" style={{ margin: 0 }}>You’re an admin viewing as this learner; the enrollment is made for them.</p>}

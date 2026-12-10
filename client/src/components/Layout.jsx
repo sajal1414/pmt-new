@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Icon from './Icon.jsx';
+import { TwoStepDialog } from './TwoStep.jsx';
 import { useData } from '../lib/store.jsx';
 import { api } from '../api.js';
 import { ago, initials } from '../lib/constants.js';
@@ -26,6 +27,7 @@ export default function Layout() {
   const [collapsed, setCollapsed] = useState(read('atlas-collapsed') === '1');
   const [open, setOpen] = useState(false); // phone drawer
   const [pop, setPop] = useState(null); // 'notif' | 'profile'
+  const [twoStep, setTwoStep] = useState(false); // the 2-step verification window
   const [theme, setTheme] = useState(read('atlas-theme') || 'system');
   const [q, setQ] = useState('');
   const [showRes, setShowRes] = useState(false);
@@ -144,6 +146,7 @@ export default function Layout() {
                 <span className="avatar">{initials(user.name || user.email)}</span><span className="who"><b>{user.name || user.email}</b><span>{user.role === 'Admin' ? 'Administrator' : user.role}</span></span>
                 <Icon name="down" small />
               </button>
+              <TwoStepDialog open={twoStep} onClose={() => setTwoStep(false)} />
               {pop === 'profile' && (
                 <div className="pop menu tb-pop">
                   <div style={{ padding: '6px 8px 8px' }}><b>{user.name || user.email}</b><div className="note">{user.email}</div></div><hr />
@@ -151,6 +154,7 @@ export default function Layout() {
                     <button key={t} aria-pressed={theme === t} onClick={() => { setTheme(t); setPop(null); }}><Icon name={ic} small />{l}</button>
                   ))}
                   {user.role === 'Admin' && <><hr /><button onClick={() => { setPop(null); setLearners(true); }}><Icon name="people" small />Learner data</button><button onClick={() => { setPop(null); nav('/settings'); }}><Icon name="gear" small />Site settings</button><button onClick={() => { setPop(null); nav('/help'); }}><Icon name="help" small />Help &amp; support</button></>}
+                  <button onClick={() => { setPop(null); setTwoStep(true); }}><Icon name="shield" small />2-step verification{user.twoStep ? <span className="ts-on">On</span> : null}</button>
                   <hr /><button onClick={() => { setPop(null); logout(); }}><Icon name="out" small />Sign out</button>
                 </div>
               )}

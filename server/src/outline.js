@@ -15,7 +15,7 @@ const SECTIONS = [
   ['delivery', /^(delivery|modality|format|delivery (method|format|type))$/],
   ['description', /^(course )?(description|overview|summary|abstract|introduction)$|^about (this|the) course$/],
   ['objectives', /^(course |learning |training |performance )?(objectives?|outcomes?|goals?)$|^what you('|’)?ll learn$|^what you will learn$|^(skills|what) (you will )?gain(ed)?$|^(after|upon) (completing|completion of) this course/],
-  ['persona', /^(target |intended )?audience$|^who should (attend|take this course)|^who (this course|it) is for$|^personas?$|^target learners?$/],
+  ['persona', /^(target |intended )?audience$|^who should (attend|take this course)|^who (this course|it) is for$|^who it('|’)?s for$|^personas?$|^target learners?$/],
   ['prereqs', /^pre-?requisites?$|^(required |recommended )?(prior )?(knowledge|experience|skills)( required)?$|^before you (begin|start)$|^requirements$/],
   ['topics', /^(course |detailed )?(outline|agenda|topics?|contents?|modules?|syllabus|curriculum|units?|lessons?|schedule)( covered)?$|^course content$|^what('|’)?s covered$/],
   ['labs', /^(hands-on )?(labs?|exercises|lab exercises|practicals?)$/]
@@ -39,7 +39,10 @@ function blocksFromHtml(html) {
   let cur = null, row = null;
   const flush = () => {
     if (!cur) return;
-    const text = clean(decode(cur.text));
+    let text = clean(decode(cur.text));
+    // a typed bullet ("•  point", as in Hazdemy's own Word download) is a list item, "◦" a nested one
+    const typed = cur.type === 'p' && !row && text.match(/^([•◦▪●])\s*(.+)$/);
+    if (typed) { Object.assign(cur, { type: 'li', level: typed[1] === '◦' ? 2 : 1, list: 'ul', bold: false }); text = typed[2]; cur.html = cur.html.replace(/[•◦▪●]\s*/, ''); }
     if (text) {
       const inner = cur.html.replace(/<(strong|em|u)>\s*<\/\1>/g, '').trim();
       if (row && cur.type === 'p') row.push(text); else blocks.push({ ...cur, text, html: inner });
@@ -134,7 +137,7 @@ export function parseOutline(blocks) {
   const out = { name: '', code: '', description: '', objectives: [], persona: [], prereqs: [], duration: '', hours: '', skill: '', delivery: '', topics: [], labs: [] };
   const text = { description: [] };
   const rich = { topics: [], objectives: [] }; // original blocks, to rebuild formatted HTML
-  let section = null, topic = null, topHeading = 99, listBase = null;
+  let section = null, topic = null, topHeading = 99, listBase = null, nameNext = false;
 
   const startTopic = (title) => { topic = { title: stripTime(title).replace(/^[-–•\s]+/, ''), mins: minsOf(title), points: [], heads: [] }; out.topics.push(topic); };
   const setValue = (key, value) => {
@@ -168,9 +171,14 @@ export function parseOutline(blocks) {
     if (lvKey) { section = lvKey; topic = null; b.text = lv[2]; }
 
     // modules can appear anywhere, with or without an "Outline" heading
+    // Hazdemy's own download: skip its "4 days · 4 lessons" summary; its day bands read "DAY 1 Overview" -> "Day 1 — Overview"
+    if (b.type !== 'li' && /^(\d+ days? · )?\d+ lessons?( · .*)?$/i.test(b.text)) continue;
+    if (b.type !== 'li' && /^DAY \d+ (?![-–—:.])/.test(b.text)) { b.text = b.text.replace(/^DAY (\d+) /, 'Day $1 — '); b.html = escapeHtml(b.text); b.bold = true; }
     if (b.type !== 'li' && (MODULE.test(b.text) || (section === 'topics' && (b.type === 'h' || (b.bold && NUMBERED.test(b.text)))))) { section = 'topics'; startTopic(b.text); rich.topics.push(b); continue; }
 
     if (!section) {
+      if (/^HAZDEMY · LEARNING SERVICES$/i.test(b.text)) { nameNext = true; continue; } // Hazdemy's own download: the title follows
+      if (nameNext) { nameNext = false; if (!out.name) out.name = b.text; continue; }
       if (!out.name && (b.type === 'h' || b.bold) && b.text.length <= 140) out.name = b.text;
       else if (b.type === 'p' && b.text.length > 60) text.description.push(b.text);
       continue;

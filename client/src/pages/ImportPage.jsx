@@ -15,7 +15,7 @@ const LABELS = {
     instructors: 'Instructors', delivery: 'Modality', duration: 'Duration (days)', hours: 'Hours', outlineStatus: 'Outline status', outline: 'Outline link', description: 'Description',
     objectives: 'Objectives', topics: 'Topics', skill: 'Skill level', maxStudents: 'Max students', prereqs: 'Pre reqs', persona: 'Persona', labConfig: 'Lab configuration',
     deliveryNotes: 'Delivery notes', labLocation: 'Lab location', ipOwner: 'IP owner', author: 'Author', planned: 'Planned completion', release: 'Release date', retire: 'Retire date',
-    ibmRetire: 'IBM retirement', dailyRate: 'Daily rate', materialsCost: 'Materials cost', labCost: 'Lab cost', learningPath: 'Learning path', badge: 'Badge', certification: 'Certification',
+    ibmRetire: 'IBM retirement', dailyRate: 'Daily rate', materialsCost: 'Materials cost', labCost: 'Lab cost', price: 'Price', learningPath: 'Learning path', badge: 'Badge', certification: 'Certification',
     recordSource: 'Record source', notes: 'Notes', created: 'Create date'
   },
   instructors: {

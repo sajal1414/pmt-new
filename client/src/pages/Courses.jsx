@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon.jsx';
-import { DataTable, Dialog, PageHead, StatusPill, EmptyState, Dash, sortRows, downloadText, toCSV } from '../components/ui.jsx';
+import { DataTable, Dialog, StatusPill, EmptyState, Dash, sortRows, downloadText, toCSV } from '../components/ui.jsx';
 import { InstructorForm, InstructorView } from './Instructors.jsx';
 import BulkAssign from '../components/BulkAssign.jsx';
 import OutlineDialog from '../components/OutlineDialog.jsx';
@@ -16,7 +16,7 @@ import { GROUPS, groupOf, uniq } from '../lib/constants.js';
 const EXPORT_KEYS = [['code', 'Course Code'], ['ibmCode', 'IBM Course Code'], ['name', 'Course Name'], ['vendor', 'Vendor'], ['platform', 'Platform'], ['portfolio', 'Portfolio'], ['product', 'Product'], ['status', 'Status'],
   ['instructors', 'Instructors'], ['delivery', 'Modality'], ['duration', 'Duration (days)'], ['hours', 'Number of Hours'], ['outlineStatus', 'Course Outline Status'], ['outline', 'Link to Course Outline'],
   ['objectives', 'Learning Objectives'], ['topics', 'Topics'], ['skill', 'Skill Level'], ['author', 'Course Author'], ['ipOwners', 'IP Owned by'], ['planned', 'Planned Completion Date'], ['release', 'Release Date'],
-  ['retire', 'Retire Date'], ['created', 'Create Date']];
+  ['retire', 'Retire Date'], ['price', 'Price'], ['created', 'Create Date']];
 
 /** Instructor names open their details in place; "+N" shows the rest of the list. */
 function InstructorCell({ list, onOpen }) {
@@ -36,6 +36,34 @@ function InstructorCell({ list, onOpen }) {
   );
 }
 
+const STATUS_TABS = [
+  ['', 'All', null, () => true],
+  ['grp:available', 'Available', '#16a34a', (c) => groupOf(c.status).id === 'available'],
+  ['grp:dev', 'In development', '#e5484d', (c) => groupOf(c.status).id === 'dev'],
+  ['Pipeline', 'Pipeline', '#e8a54b', (c) => c.status === 'Pipeline'],
+  ['Backlog', 'Backlog', '#b98a8f', (c) => c.status === 'Backlog'],
+  ['grp:retired', 'Retired', '#8a8486', (c) => groupOf(c.status).id === 'retired']
+];
+
+/** A button with a small pop-up panel (closes on outside click or Esc). `children(close)`. */
+function Pop({ label, children, align, active }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const out = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', out); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div className={`cl-pop${align === 'right' ? ' r' : ''}`} ref={box}>
+      <button type="button" className={`btn${active ? ' on' : ''}`} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{label}</button>
+      {open && <div className="cl-panel">{children(() => setOpen(false))}</div>}
+    </div>
+  );
+}
+
 /** A course field matches a filter value (empty filter = any), ignoring case and spaces at the ends. */
 const same = (v, want) => !want || String(v || '').trim().toLowerCase() === want.toLowerCase();
 
@@ -44,7 +72,7 @@ export default function Courses() {
   const { courses, ratings, reload } = useData();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const q = params.get('q') || '', vendor = params.get('vendor') || '', product = params.get('product') || '', platform = params.get('platform') || '', status = params.get('status') || '', instructor = params.get('instructor') || '', author = params.get('author') || '', ipOwner = params.get('ip') || '', customOnly = params.get('custom') === '1';
+  const q = params.get('q') || '', vendor = params.get('vendor') || '', product = params.get('product') || '', platform = params.get('platform') || '', status = params.get('status') || '', instructor = params.get('instructor') || '', author = params.get('author') || '', ipOwner = params.get('ip') || '', customOnly = params.get('custom') === '1', portfolio = params.get('portfolio') || '', outlineMissing = params.get('outline') === '-';
   const setParam = (k, v) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }); setPage(1); };
   const [sort, setSort] = useState({ key: 'code', dir: 1 });
   const [page, setPage] = useState(1);
@@ -75,7 +103,8 @@ export default function Courses() {
     const list = courses.filter((c) => (!s || [c.code, c.ibmCode, c.name, c.product, c.customFor, ...(c.instructors || []), ...(c.authors || []), ...(c.ipOwners || []), c.authorText].join(' ').toLowerCase().includes(s))
       && same(c.vendor, vendor) && same(c.platform, platform) && same(c.product, product)
       && (!status || (status.startsWith('grp:') ? groupOf(c.status).id === status.slice(4) : c.status === status))
-      && (!instructor || (c.instructors || []).some((n) => n.trim().toLowerCase() === instructor.toLowerCase()))
+      && (!instructor || (instructor === '-' ? !(c.instructors || []).length && groupOf(c.status).id !== 'retired' : (c.instructors || []).some((n) => n.trim().toLowerCase() === instructor.toLowerCase())))
+      && (!portfolio || same(c.portfolio, portfolio)) && (!outlineMissing || !c.outlineStatus || ['Missing', 'no outline'].includes(c.outlineStatus))
       && (!ipOwner || (ipOwner === '-' ? !(c.ipOwners || []).length : (c.ipOwners || []).some((n) => n.trim().toLowerCase() === ipOwner.toLowerCase())))
       && (!author || (author === '-' ? !(c.authors || []).length && !c.authorText : (c.authors || []).some((n) => n.trim().toLowerCase() === author.toLowerCase())))
       && (!customOnly || c.customFor));
@@ -85,11 +114,12 @@ export default function Courses() {
     for (const c of sorted) if (c.baseCourse && listed.has(c.baseCourse)) under.set(c.baseCourse, [...(under.get(c.baseCourse) || []), c]);
     return sorted.filter((c) => !(c.baseCourse && listed.has(c.baseCourse)))
       .flatMap((c) => [c, ...(under.has(c.id) && (opened.has(c.id) || s) ? under.get(c.id) : [])]);
-  }, [courses, ratings, q, vendor, platform, product, status, instructor, author, ipOwner, customOnly, sort, opened]);
+  }, [courses, ratings, q, vendor, platform, product, status, instructor, author, ipOwner, customOnly, portfolio, outlineMissing, sort, opened]);
   // how many client versions each main course has (all of them, not just the ones the filters let through)
   const versionCount = useMemo(() => { const m = new Map(); for (const c of courses) if (c.baseCourse) m.set(c.baseCourse, (m.get(c.baseCourse) || 0) + 1); return m; }, [courses]);
   const isChild = (c) => c.baseCourse && courses.some((x) => x.id === c.baseCourse) && rows.some((x) => x.id === c.baseCourse);
-  const active = q || vendor || platform || product || status || instructor || author || ipOwner || customOnly;
+  const moreN = [vendor, ipOwner, author, customOnly, portfolio, outlineMissing].filter(Boolean).length;
+  const active = q || vendor || platform || product || status || instructor || author || ipOwner || customOnly || portfolio || outlineMissing;
   const teachers = useMemo(() => uniq(courses.flatMap((c) => (c.instructors || []).map((n) => n.trim()))).sort((a, b) => a.localeCompare(b)), [courses]);
   const ipOwnerNames = useMemo(() => uniq(courses.flatMap((c) => c.ipOwners || [])).sort((a, b) => a.localeCompare(b)), [courses]);
   const authorNames = useMemo(() => uniq(courses.flatMap((c) => c.authors || [])).sort((a, b) => a.localeCompare(b)), [courses]);
@@ -108,7 +138,8 @@ export default function Courses() {
   const allOn = rows.length > 0 && rows.every((c) => sel.has(c.id)), someOn = rows.some((c) => sel.has(c.id));
   const toggleAll = () => setSel((s0) => { const n = new Set(s0); rows.forEach((c) => (allOn ? n.delete(c.id) : n.add(c.id))); return n; });
   const picked = courses.filter((c) => sel.has(c.id));
-  const csvRow = (c) => ({ ...c, ipOwners: (c.ipOwners || []).join(', '), author: [...(c.authors || []), c.authorText].filter(Boolean).join(', '), topics: htmlToText(c.topics), objectives: htmlToText(c.objectives) });
+  // Price: a number, Free, or blank for "price on request" (the same values Bulk import reads)
+  const csvRow = (c) => ({ ...c, price: c.pricing === 'free' ? 'Free' : +c.price > 0 ? +c.price : '', ipOwners: (c.ipOwners || []).join(', '), author: [...(c.authors || []), c.authorText].filter(Boolean).join(', '), topics: htmlToText(c.topics), objectives: htmlToText(c.objectives) });
   const csvOf = (list) => toCSV(list.map(csvRow), EXPORT_KEYS);
   const mustType = sel.size >= 10; // a big delete needs the word typed, a small one just a confirm
   const deleteSelected = async () => {
@@ -145,28 +176,45 @@ export default function Courses() {
 
   return (
     <>
-      <PageHead eyebrow="Course repository" title="Courses"
-        summary={GROUPS.map((g) => (
-          <button key={g.id} className={`pill ${g.tone} pill-filter`} aria-pressed={status === 'grp:' + g.id} title={status === 'grp:' + g.id ? 'Showing only these: click again to show all' : `Show only ${g.short.toLowerCase()} courses`}
-            onClick={() => setParam('status', status === 'grp:' + g.id ? '' : 'grp:' + g.id)}><span className="d" />{g.short} · {courses.filter((c) => groupOf(c.status).id === g.id).length}</button>
-        ))}
-        actions={<>
+      <section className="cl-head">
+        <h1>Courses <span className="cl-n">{courses.length}</span></h1>
+        <div className="cl-acts">
           <button className="btn" onClick={() => { downloadText(toCSV(rows.map(csvRow), EXPORT_KEYS), `atlas-courses-${new Date().toISOString().slice(0, 10)}.csv`); toast(`Exported ${rows.length} courses`); }}><Icon name="download" small />Export CSV</button>
           <button className="btn" onClick={() => setCatalog(true)}><Icon name="book" small />Catalog</button>
-          <button className="btn" onClick={() => nav('/courses/import')}><Icon name="upload" small />Bulk import</button>
-          <button className="btn" onClick={() => setOutlines(true)}><Icon name="file" small />Import outlines</button>
+          <Pop label={<><Icon name="upload" small />Import<Icon name="down" small /></>} align="right">
+            {(close) => (<div className="cl-menu" role="menu">
+              <button type="button" role="menuitem" onClick={() => { close(); nav('/courses/import'); }}><Icon name="table" small /><span><b>Bulk import</b><small>Courses from a spreadsheet</small></span></button>
+              <button type="button" role="menuitem" onClick={() => { close(); setOutlines(true); }}><Icon name="file" small /><span><b>Import outlines</b><small>Word outlines into courses</small></span></button>
+            </div>)}
+          </Pop>
           <button className="btn primary" onClick={() => nav('/courses/new')}><Icon name="plus" small />New course</button>
-        </>} />
-      <section className="toolbar" aria-label="Filters">
-        <label className="field grow" htmlFor="f-q"><Icon name="search" small /><span className="sr">Search</span><input id="f-q" type="search" placeholder="Search code, name, product or instructor…" value={q} onChange={(e) => setParam('q', e.target.value)} autoComplete="off" /></label>
-        <select className="sel" aria-label="IP owned by" value={ipOwner} onChange={(e) => setParam('ip', e.target.value)}><option value="">All IP owners</option><option value="-">No IP owner listed</option>{ipOwnerNames.map((n) => <option key={n}>{n}</option>)}</select>
-        <select className="sel" aria-label="Author" value={author} onChange={(e) => setParam('author', e.target.value)}><option value="">All Authors</option><option value="-">No author yet</option>{authorNames.map((n) => <option key={n}>{n}</option>)}</select>
-        <select className="sel" aria-label="Instructor" value={instructor} onChange={(e) => setParam('instructor', e.target.value)}><option value="">All Instructors</option>{teachers.map((n) => <option key={n}>{n}</option>)}</select>
-        <select className="sel" aria-label="Vendor" value={vendor} onChange={(e) => setParam('vendor', e.target.value)}><option value="">All Vendors</option>{vendors.map((v) => <option key={v}>{v}</option>)}</select>
-        <select className="sel" aria-label="Platform" value={platform} onChange={(e) => setParam('platform', e.target.value)}><option value="">All Platforms</option>{platforms.map((p) => <option key={p}>{p}</option>)}</select>
-        <select className="sel" aria-label="Product" value={product} onChange={(e) => setParam('product', e.target.value)}><option value="">All Products</option>{products.map((p) => <option key={p}>{p}</option>)}</select>
-        <button type="button" className={`btn sm${customOnly ? ' primary' : ''}`} aria-pressed={customOnly} onClick={() => setParam('custom', customOnly ? '' : '1')} title="Show only the custom versions made for clients"><Icon name="layers" small />Custom courses only</button>
-        {active && <button className="btn sm" onClick={() => { setParams({}, { replace: true }); setPage(1); }}><Icon name="x" small />Clear filters</button>}
+        </div>
+      </section>
+      <div className="cl-tabs" role="tablist" aria-label="Course status">
+        {STATUS_TABS.map(([v, l, col, test]) => {
+          const on = v ? status === v || (v === 'Pipeline' && status === 'grp:pipeline') : !status;
+          return (
+            <button key={l} type="button" role="tab" aria-selected={on} onClick={() => setParam('status', v)} title={v ? `Show only ${l.toLowerCase()} courses` : 'Show every course'}>
+              {col && <i style={{ background: col }} />}{l}<span className="n">{courses.filter(test).length}</span>
+            </button>
+          );
+        })}
+      </div>
+      <section className="cl-bar" aria-label="Filters">
+        <label className="field grow cl-q" htmlFor="f-q"><Icon name="search" small /><span className="sr">Search</span><input id="f-q" type="search" placeholder="Search code, name, product or instructor" value={q} onChange={(e) => setParam('q', e.target.value)} autoComplete="off" /></label>
+        <select className="sel" aria-label="Platform" value={platform} onChange={(e) => setParam('platform', e.target.value)}><option value="">All platforms</option>{platforms.map((p) => <option key={p}>{p}</option>)}</select>
+        <select className="sel" aria-label="Product" value={product} onChange={(e) => setParam('product', e.target.value)}><option value="">All products</option>{products.map((p) => <option key={p}>{p}</option>)}</select>
+        <select className="sel" aria-label="Instructor" value={instructor} onChange={(e) => setParam('instructor', e.target.value)}><option value="">All instructors</option>{instructor === '-' && <option value="-">No instructor yet</option>}{teachers.map((n) => <option key={n}>{n}</option>)}</select>
+        <Pop label={<><Icon name="filter" small />More filters{moreN > 0 && <span className="cl-badge">{moreN}</span>}</>} active={moreN > 0}>
+          {() => (<div className="cl-more">
+            <label className="fg"><span>Vendor</span><select className="sel" value={vendor} onChange={(e) => setParam('vendor', e.target.value)}><option value="">All vendors</option>{vendors.map((v) => <option key={v}>{v}</option>)}</select></label>
+            <label className="fg"><span>IP owned by</span><select className="sel" value={ipOwner} onChange={(e) => setParam('ip', e.target.value)}><option value="">All IP owners</option><option value="-">No IP owner listed</option>{ipOwnerNames.map((n) => <option key={n}>{n}</option>)}</select></label>
+            <label className="fg"><span>Author</span><select className="sel" value={author} onChange={(e) => setParam('author', e.target.value)}><option value="">All authors</option><option value="-">No author yet</option>{authorNames.map((n) => <option key={n}>{n}</option>)}</select></label>
+            <label className="cl-chk"><input type="checkbox" checked={customOnly} onChange={() => setParam('custom', customOnly ? '' : '1')} />Custom courses only <span className="note">(versions made for clients)</span></label>
+            {(portfolio || outlineMissing) && <p className="note" style={{ margin: 0 }}>Also filtered by {[portfolio && `portfolio “${portfolio}”`, outlineMissing && 'no outline yet'].filter(Boolean).join(' and ')}.</p>}
+          </div>)}
+        </Pop>
+        {active && <button className="btn sm ghost cl-clear" onClick={() => { setParams({}, { replace: true }); setPage(1); }}><Icon name="x" small />Clear filters</button>}
       </section>
       {sel.size > 0 && (
         <section className="bulkbar" aria-label="Selected courses">

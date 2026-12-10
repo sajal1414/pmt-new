@@ -13,6 +13,8 @@ async function request(method, url, body) {
   const data = await res.json().catch(() => ({}));
   // A 401 anywhere else means the session expired: let the auth provider send the user back to the login page.
   if (res.status === 401 && !['/api/login', '/api/me'].includes(url)) window.dispatchEvent(new Event('atlas:signed-out'));
+  // an account that must use 2-step verification hasn't set it up yet: the auth provider shows the setup
+  if (res.status === 403 && data.error === 'Set up 2-step verification first.') window.dispatchEvent(new Event('atlas:twostep'));
   if (!res.ok) throw new ApiError(data.error || `Request failed (${res.status})`, res.status, data.fields);
   return data;
 }

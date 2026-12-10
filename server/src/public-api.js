@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { statusTab } from './learning.js';
 import { coursePdf } from './pdf.js';
 import { payConfig } from './settings.js';
+import { priceKind } from './constants.js';
 import { isHtml, escapeHtml, sanitizeHtml, htmlToText } from './richtext.js';
 import { clientIp, isHttps } from './security.js';
 import { upcomingBatches, batchTimes, publicBatch } from './schedule.js';
@@ -113,7 +114,7 @@ export function mountPublicApi(app, { wrap, HttpError, load, save, uid, log, ses
     return {
       id: c.id, code: c.code || '', name: c.name || '', vendor: c.vendor || '', platform: c.platform || '', portfolio: c.portfolio || '', product: c.product || '',
       level: LEVELS.includes(c.skill) ? c.skill : 'Foundational', delivery: c.delivery || '', durationDays: +c.duration || 0, hours: hoursOf(c),
-      price: c.price === '' || c.price == null || isNaN(+c.price) ? null : +c.price, currency: cur,
+      price: priceKind(c) === 'free' ? 0 : priceKind(c) === 'paid' ? +c.price : null, free: priceKind(c) === 'free', currency: cur,
       rating: r ? Math.round((r.sum / r.n) * 10) / 10 : null, ratings: r ? r.n : 0, learners: (d.enrollments || []).filter((e) => e.courseId === c.id).length,
       nextBatch: next ? { startDate: next.startDate, startUtc: next.startUtc, endUtc: next.endUtc, timeZone: next.timeZone, times: batchTimes(next), mode: next.mode, status: next.status } : null,
       customFor: c.customFor || '', baseCourse: (() => { const o = c.baseCourse && visible(d, req.apiKey).find((x) => x.id === c.baseCourse); return o ? { id: o.id, code: o.code, name: o.name } : null; })(),
@@ -145,7 +146,7 @@ export function mountPublicApi(app, { wrap, HttpError, load, save, uid, log, ses
     const by = {
       name: (a, b) => String(a.name).localeCompare(String(b.name)), newest: (a, b) => String(b.created || '').localeCompare(String(a.created || '')),
       rating: (a, b) => rate(b) - rate(a) || (R.get(b.id)?.n || 0) - (R.get(a.id)?.n || 0), popular: (a, b) => (learners.get(b.id) || 0) - (learners.get(a.id) || 0),
-      price: (a, b) => (+a.price || 0) - (+b.price || 0), shortest: (a, b) => hoursOf(a) - hoursOf(b),
+      price: (a, b) => (priceKind(a) === 'paid' ? +a.price : 0) - (priceKind(b) === 'paid' ? +b.price : 0), shortest: (a, b) => hoursOf(a) - hoursOf(b),
       upcoming: (a, b) => (nextStart(a) || '9999').localeCompare(nextStart(b) || '9999')
     }[sort];
     rows = rows.sort((a, b) => by(a, b) || String(a.name).localeCompare(String(b.name)));

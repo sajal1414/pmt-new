@@ -40,6 +40,7 @@ function problems(b) {
   else if (b.endTime === b.startTime) e.endTime = 'Must differ from the start time.';
   if (!b.timeZone) e.timeZone = 'Choose a time zone.';
   if (b.seats !== '' && (+b.seats < 0 || !Number.isFinite(+b.seats))) e.seats = 'Enter a number of seats.';
+  if (String(b.meetingLink || '').trim() && !/^https:\/\/[^\s/]+\.[^\s]+/i.test(String(b.meetingLink).trim())) e.meetingLink = 'Paste the full meeting link, starting with https://';
   const mails = emailsOf(b.learnersText), bad = mails.filter((x) => !EMAIL.test(x));
   if (bad.length) e.learnersText = `Not an email address: ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''}.`;
   else if (b.seats !== '' && +b.seats > 0 && mails.length > +b.seats) e.learnersText = `${mails.length} learners, but the batch has ${b.seats} seats. Raise the seats or remove some emails.`;
@@ -50,7 +51,7 @@ function problems(b) {
 export function blankBatch(course, list = []) {
   const last = list[list.length - 1];
   return { id: 'new-' + Date.now(), isNew: true, startDate: '', endDate: '', startTime: last?.startTime || '09:00', endTime: last?.endTime || '17:00', timeZone: last?.timeZone || 'Asia/Kolkata',
-    days: last?.days || 'Mon–Fri', mode: last?.mode || 'Virtual', location: '', instructor: (course.instructors || [])[0] || '', seats: course.maxStudents || '', status: 'Open', notes: '', learners: [] };
+    days: last?.days || 'Mon–Fri', mode: last?.mode || 'Virtual', location: '', instructor: (course.instructors || [])[0] || '', seats: course.maxStudents || '', status: 'Open', notes: '', meetingLink: '', learners: [] };
 }
 
 export function BatchDialog({ open, initial, course, onClose, onSave }) {
@@ -92,12 +93,14 @@ export function BatchDialog({ open, initial, course, onClose, onSave }) {
         <p className="note full" style={{ margin: '-6px 0 0' }}>Batches run Monday to Friday and don’t run over a weekend: a 3-day course starts Monday to Wednesday. For a weekend batch, put Sat or Sun in Class days.</p>
         <Field id="b-mode" label="Delivery" type="select" required hideEmpty options={MODES} value={b.mode} onChange={set('mode')} />
         <Field id="b-loc" className="full" label={b.mode === 'Virtual' ? 'Platform (optional)' : 'Location (optional)'} value={b.location} onChange={set('location')} placeholder={b.mode === 'Virtual' ? 'e.g. Zoom, Microsoft Teams' : 'e.g. Hazdemy Bengaluru, 4th floor'} />
+        <Field id="b-meet" className="full" label="Zoom / meeting link (optional)" type="url" value={b.meetingLink || ''} onChange={set('meetingLink')} error={err.meetingLink} placeholder="https://zoom.us/j/…" />
+        <p className="note full" style={{ margin: '-6px 0 0' }}>Only learners enrolled in this batch see the link, with a Join class button. Left blank, they get the course’s meeting link (Details tab), if it has one.</p>
         <Field id="b-inst" label="Instructor" type="select" options={course.instructors || []} value={b.instructor} onChange={set('instructor')} />
         <Field id="b-seats" label="Seats (optional)" type="number" step="1" value={b.seats} onChange={set('seats')} error={err.seats} />
         <Field id="b-status" label="Status" type="select" required hideEmpty options={STATUSES} value={b.status} onChange={set('status')} />
         <Field id="b-learners" className="full" label={`Learner emails (optional)${emailsOf(b.learnersText).length ? ` · ${emailsOf(b.learnersText).length}` : ''}`} type="textarea" value={b.learnersText} onChange={set('learnersText')} error={err.learnersText}
           placeholder={'One per line, or separated by commas. Paste a column from Excel.\nname@company.com'} />
-        <Field id="b-notes" className="full" label="Internal notes (not shown to learners or websites)" type="textarea" value={b.notes} onChange={set('notes')} placeholder="Meeting links, lab setup, contacts…" />
+        <Field id="b-notes" className="full" label="Internal notes (not shown to learners or websites)" type="textarea" value={b.notes} onChange={set('notes')} placeholder="Lab setup, contacts…" />
       </div>
       {ready && (
         <div className="bt-preview" aria-live="polite">

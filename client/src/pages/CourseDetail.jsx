@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icon.jsx';
 import { Confirm, Dialog, Feedback, Field, StatusPill } from '../components/ui.jsx';
@@ -17,6 +17,7 @@ import { useCustomFields } from '../lib/customFields.js';
 import { useData, useToast } from '../lib/store.jsx';
 import { api } from '../api.js';
 import { STATUSES, OUTLINE, SKILLS, LABLOC, IPOWN, CODE_PLATFORMS, splitList, isURL, fmtDur, fmtMins } from '../lib/constants.js';
+import { Sec, Seg, Stepper, OutlineSteps, CodeTags, StatusSelect, PlatformCards, DateField, CostLine, PriceBox, OutlineDrop, PreviewCard, Completeness, useActiveSection, jumpTo, filled, STATUS_COLOR } from '../components/CourseFormParts.jsx';
 
 const SECTIONS = [
   { t: 'Core Identification & Hierarchy', i: 'layers', g: 'g3', f: [{ k: 'name', l: 'Course name', req: 1, w: 'w2' }, { k: 'status', l: 'Status', type: 'select', o: STATUSES, req: 1 }, { k: 'code', l: 'Course code', req: 1 }, { k: 'ibmCode', l: 'IBM course codes', ph: 'e.g. 6X101G, W701G' }, { k: 'pmt', l: 'On IBM PMT', ph: 'e.g. Yes / No / Planned' }, { k: 'vendor', l: 'Vendor' }, { k: 'platform', l: 'Platform' }, { k: 'portfolio', l: 'Portfolio' }, { k: 'product', l: 'Product' }, { k: 'customFor', l: 'Custom version for (client)', ph: 'Leave empty for a standard course' }] },
@@ -27,6 +28,19 @@ const SECTIONS = [
   { t: 'Operations, Schedule & Ownership', i: 'clock', g: 'g4', f: [{ k: 'labLocation', l: 'Lab location (ITZ, Hazdemy, Instructor owned, N/A)', type: 'select', o: LABLOC, w: 'w2' }, { k: 'ipOwner', l: 'IP owner (Hazdemy, SubK)', type: 'select', o: IPOWN }, { k: 'planned', l: 'Planned completion date', type: 'date' }, { k: 'release', l: 'Release date', type: 'date' }, { k: 'retire', l: 'Retire date', type: 'date' }, { k: 'ibmRetire', l: 'IBM retirement date', type: 'date' }] },
   { t: 'Financials, Credentials & Metadata', i: 'badge', g: 'g4', f: [{ k: 'dailyRate', l: 'Instructor daily rate' }, { k: 'materialsCost', l: 'Materials cost' }, { k: 'labCost', l: 'Lab cost' }, { k: 'learningPath', l: 'Learning path' }, { k: 'badge', l: 'Badge' }, { k: 'certification', l: 'Certification' }, { k: 'recordSource', l: 'Record source', w: 'w2' }, { k: 'notes', l: 'Notes', type: 'textarea', w: 'wf' }] }
 ];
+
+/** The details form, card by card (the design's order). `k`: the fields counted for "filled / total". */
+const CARDS = [
+  { id: 'core', t: 'Core identification', s: 'Core identification', d: 'Name, codes and where the course sits in the catalog.', k: ['name', 'status', 'platform', 'code', 'ibmCode', 'pmt', 'vendor', 'portfolio', 'product'] },
+  { id: 'people', t: 'People', s: 'People', d: 'Authors and IP owners are saved straight away. Instructors are saved with the course.', people: true },
+  { id: 'delivery', t: 'Modality, duration & outline', s: 'Delivery & outline', d: 'How it’s delivered, how long it runs and where the outline stands.', k: ['delivery', 'duration', 'hours', 'outlineStatus', 'outline'] },
+  { id: 'topics', t: 'Course topics', s: 'Course topics', d: 'Bold text, headings and bullet levels are kept when you paste from Word. Curriculum & Lessons follows these topics.', k: ['topics'] },
+  { id: 'objectives', t: 'Learning objectives', s: 'Learning objectives', d: 'What learners will be able to do. One objective per bullet, e.g. “Title: description”.', k: ['objectives'] },
+  { id: 'audience', t: 'Audience & lab', s: 'Audience & lab', d: 'Who it’s for, what they need first and how the lab is set up.', k: ['description', 'skill', 'maxStudents', 'persona', 'prereqs', 'labConfig', 'deliveryNotes'] },
+  { id: 'ops', t: 'Operations, dates & ownership', s: 'Operations & dates', d: 'Where the lab runs, who owns the IP and the key dates.', k: ['labLocation', 'ipOwner', 'planned', 'release', 'retire', 'ibmRetire'] },
+  { id: 'money', t: 'Financials, credentials & metadata', s: 'Financials & metadata', d: 'Learner price, costs, badges and where the record came from.', k: ['dailyRate', 'materialsCost', 'labCost', 'learningPath', 'badge', 'certification', 'recordSource', 'notes'] }
+];
+const LBL = { name: 'Course name', meetingLink: 'Zoom / meeting link for enrolled learners', status: 'Status', platform: 'Platform', code: 'Course code', ibmCode: 'IBM course codes', pmt: 'On IBM PMT', vendor: 'Vendor', portfolio: 'Portfolio', product: 'Product', customFor: 'Custom version for', delivery: 'Modality', duration: 'Duration (days)', hours: 'Number of hours', outlineStatus: 'Course outline status', outline: 'Link to course outline', topics: 'Course topics', objectives: 'Learning objectives', description: 'Course description', skill: 'Skill level', maxStudents: 'Max students', labConfig: 'Lab configuration', prereqs: 'Prerequisites', persona: 'Persona', deliveryNotes: 'Delivery instruction notes', labLocation: 'Lab location', ipOwner: 'IP owner', planned: 'Planned completion', release: 'Release date', retire: 'Retire date', ibmRetire: 'IBM retirement', dailyRate: 'Instructor daily rate', materialsCost: 'Materials cost', labCost: 'Lab cost', learningPath: 'Learning path', badge: 'Badge', certification: 'Certification', recordSource: 'Record source', notes: 'Notes' };
 
 /**
  * "Course Author": the instructors who own this course's content. Kept in step with each instructor's Author list
@@ -57,10 +71,10 @@ function CourseAuthors({ course, create }) {
     catch (x) { toast(x.message); } finally { setBusy(false); }
   };
   return (
-    <section className="card sec ca-card">
-      <h2><span className="cico ca-ico"><Icon name="edit" small /></span>Course Author <span className="note">({authors.length + (course?.authorText ? 1 : 0)})</span></h2>
-      {create ? <p className="note" style={{ margin: 0 }}>Add the course’s authors once it’s created.</p> : (<>
-        <p className="note" style={{ margin: 0 }}>Instructors who own this course’s content. They can open and edit it from their portal, even if they don’t teach it. Saved straight away.</p>
+    <div className="pbox" style={{ '--pc': '#c0267a' }}>
+      <div className="pt"><i><Icon name="edit" small /></i>Course author<small>{authors.length + (course?.authorText ? 1 : 0)}</small></div>
+      {create ? <p className="cd-lock"><Icon name="lock" small />Available once the course is created</p> : (<>
+        <p className="note pd">Can edit this course from their portal, even if they don’t teach it. Saved straight away.</p>
         <div className="assigned">
           {authors.map((n) => { const i = byName(n); return (
             <span key={n} className="ichip ca-chip">
@@ -75,7 +89,7 @@ function CourseAuthors({ course, create }) {
         </div>
         <div className="picker" ref={box}>
           <label className="pick-in" htmlFor="caQ"><Icon name="plus" small /><span className="sr">Add an author</span>
-            <input id="caQ" placeholder="Add an author: search instructors by name, email or skill…" autoComplete="off" value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} /></label>
+            <input id="caQ" placeholder="Add an author" autoComplete="off" value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} /></label>
           {open && (
             <div className="pick-pop ca-pop"><div className="pick-list">
               {options.length ? options.map((i) => (
@@ -88,7 +102,7 @@ function CourseAuthors({ course, create }) {
           )}
         </div>
       </>)}
-    </section>
+    </div>
   );
 }
 
@@ -121,10 +135,10 @@ function CourseIpOwners({ course, create }) {
     catch (x) { toast(x.message); } finally { setBusy(false); }
   };
   return (
-    <section className="card sec ip-card">
-      <h2><span className="cico ip-ico"><Icon name="shield" small /></span>IP Owned by <span className="note">({owners.length})</span></h2>
-      {create ? <p className="note" style={{ margin: 0 }}>Add the instructors who own this course’s IP once it’s created.</p> : (<>
-        <p className="note" style={{ margin: 0 }}>Instructors who developed this course and own its IP: we may only use them to deliver it. Instructors can also list these themselves in their profile. Saved straight away.</p>
+    <div className="pbox" style={{ '--pc': '#6d4fd8' }}>
+      <div className="pt"><i><Icon name="shieldo" small /></i>IP owned by<small>{owners.length}</small></div>
+      {create ? <p className="cd-lock"><Icon name="lock" small />Available once the course is created</p> : (<>
+        <p className="note pd">Developed the course and own its IP: we may only use them to deliver it. Saved straight away.</p>
         <div className="assigned">
           {owners.map((n) => { const i = byName(n); return (
             <span key={n} className="ichip ip-chip">
@@ -135,7 +149,7 @@ function CourseIpOwners({ course, create }) {
         </div>
         <div className="picker" ref={box}>
           <label className="pick-in" htmlFor="ipQ"><Icon name="plus" small /><span className="sr">Add an IP owner</span>
-            <input id="ipQ" placeholder="Add an instructor who owns its IP: search by name, email or skill…" autoComplete="off" value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} /></label>
+            <input id="ipQ" placeholder="Add an IP owner" autoComplete="off" value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} /></label>
           {open && (
             <div className="pick-pop ca-pop"><div className="pick-list">
               {options.length ? options.map((i) => (
@@ -148,7 +162,7 @@ function CourseIpOwners({ course, create }) {
           )}
         </div>
       </>)}
-    </section>
+    </div>
   );
 }
 
@@ -444,54 +458,71 @@ function Lessons({ lessons, onChange }) {
 
 function Syllabus({ c, onGoLessons }) {
   const ls = c.lessons || [];
-  if (!ls.length && !c.topics) return <section className="card"><div className="empty"><Icon name="list" /><b>No lessons yet</b><span>Add some in the Curriculum &amp; Lessons tab.</span><button className="btn sm" onClick={onGoLessons}>Go to lessons</button></div></section>;
+  if (!ls.length && !c.topics) return (
+    <div className="cd-blank"><div className="bi"><Icon name="eye" /></div><h3>Syllabus preview</h3>
+      <p>The syllabus is built from the topics, objectives and lessons. Add lessons in the Curriculum &amp; Lessons tab to see it here.</p>
+      <button className="btn primary" onClick={onGoLessons}>Go to lessons</button></div>
+  );
   const total = ls.reduce((a, l) => a + (+l.mins || 0), 0);
   const dayCount = new Set(ls.map((l) => l.day).filter(Boolean)).size;
+  const lines = (t) => String(t || '').split('\n').map((x) => x.replace(/^[•\-*]\s*/, '').trim()).filter(Boolean);
+  const tags = [c.delivery, c.duration !== '' && c.duration != null ? `${fmtDur(c.duration)}${c.hours ? ` · ${c.hours} h` : ''}` : '', c.skill, dayCount ? `${dayCount} days` : '', ls.length ? `${ls.length} lessons${total ? ` · ${fmtMins(total)}` : ""}` : ''].filter(Boolean);
   let run = 0;
   return (
-    <section className="card"><div className="syl">
-      <div><span className="code">{c.code}</span></div>
+    <section className="cd-syl">
+      <div className="sh1">{c.code && <span className="ccode">{c.code}</span>}<span>Hazdemy · Learning Services</span></div>
       <h2>{c.name}</h2>
-      <div className="facts"><StatusPill status={c.status} />{c.delivery && <span className="pill gone">{c.delivery}</span>}{c.duration !== '' && <span className="pill gone">{fmtDur(c.duration)}{c.hours ? ` · ${c.hours} h` : ''}</span>}{c.skill && <span className="pill acc">{c.skill}</span>}{dayCount > 0 && <span className="pill gone">{dayCount} days</span>}<span className="pill gone">{ls.length} lessons · {fmtMins(total)}</span></div>
-      {c.description && <p className="prose" style={{ margin: 0 }}>{c.description}</p>}
-      {c.objectives && isHtml(c.objectives) && <div className="syl-obj"><h3>What you’ll learn</h3><RichView value={c.objectives} /></div>}
-      {c.objectives && !isHtml(c.objectives) && <div className="syl-obj"><h3>What you’ll learn</h3><ul>{String(c.objectives).split('\n').map((o) => o.replace(/^[•\-*]\s*/, '').trim()).filter(Boolean).map((o, i) => <li key={i}>{o}</li>)}</ul></div>}
-      {(c.persona || c.prereqs) && <div className="tiles">{c.persona && <div className="tile"><span>Who it’s for</span><b style={{ fontWeight: 500, whiteSpace: 'pre-line' }}>{c.persona}</b></div>}{c.prereqs && <div className="tile"><span>Prerequisites</span><b style={{ fontWeight: 500, whiteSpace: 'pre-line' }}>{c.prereqs}</b></div>}</div>}
-      {!ls.length && <div className="syl-topics"><h3>Course topics</h3><RichView value={c.topics} /></div>}
-      {ls.length > 0 && groupByDay(ls).map((g, gi) => {
-        const list = (
-          <ol start={g.items[0].i + 1}>{g.items.map(({ l }) => {
-            const begin = run; run += +l.mins || 0;
-            return (
-              <li key={l.id}><b>{l.title}</b><div className="tm">{fmtMins(l.mins)}{total ? ` · starts at ${begin ? fmtMins(begin) : '0 min'}` : ''}</div>
-                {l.article && <div className="art"><LessonNotes text={l.article} /></div>}
-                <LessonQA items={l.qa} />
-                {(l.video || l.attachment) && <div style={{ display: 'flex', gap: 14, marginTop: 6, fontSize: 13 }}>
-                  {l.video && (isURL(l.video) ? <a href={l.video} target="_blank" rel="noopener noreferrer"><Icon name="video" small /> Watch video</a> : <span>{l.video}</span>)}
-                  {l.attachment && (isURL(l.attachment) ? <a href={l.attachment} target="_blank" rel="noopener noreferrer"><Icon name="clip" small /> Attachment</a> : <span>{l.attachment}</span>)}
-                </div>}
-              </li>
-            );
-          })}</ol>
+      <div className="meta"><span className="cd-spill" style={{ '--sc': STATUS_COLOR[c.status] || '#9a8f91' }}><i />{c.status || '—'}</span>{tags.map((t) => <span key={t} className="tagp">{t}</span>)}</div>
+      {c.description && lines(c.description).map((p, i) => <p key={i}>{p}</p>)}
+      {c.objectives && <><h4>What you’ll learn</h4>{isHtml(c.objectives) ? <RichView value={c.objectives} /> : <ol className="plain">{lines(c.objectives).map((o, i) => <li key={i}>{o}</li>)}</ol>}</>}
+      {c.persona && <><h4>Who it’s for</h4><p style={{ whiteSpace: 'pre-line' }}>{c.persona}</p></>}
+      {c.prereqs && <><h4>Prerequisites</h4><ul className="plain">{lines(c.prereqs).map((l, i) => <li key={i}>{isURL(l) ? <a href={l} target="_blank" rel="noopener noreferrer">{l}</a> : l}</li>)}</ul></>}
+      <h4>Course outline</h4>
+      {!ls.length && <RichView value={c.topics} />}
+      {groupByDay(ls).map((g, gi) => {
+        const [tag, name] = splitDay(g.day || '');
+        return (
+          <div key={g.day + gi} className="sd">
+            {g.day && <b className="sdh">{tag ? `${tag} · ` : ''}{name || g.day}</b>}
+            {g.items.map(({ l, i }) => {
+              const begin = run; run += +l.mins || 0;
+              return (
+                <div key={l.id} className="sl">
+                  <p className="slh"><b>{i + 1}. {l.title}</b>{+l.mins > 0 && <span className="tm">{fmtMins(l.mins)}{total ? ` · starts at ${begin ? fmtMins(begin) : '0 min'}` : ''}</span>}</p>
+                  {l.article && <div className="art"><LessonNotes text={l.article} /></div>}
+                  <LessonQA items={l.qa} />
+                  {(l.video || l.attachment) && <div className="sll">
+                    {l.video && (isURL(l.video) ? <a href={l.video} target="_blank" rel="noopener noreferrer"><Icon name="video" small /> Watch video</a> : <span>{l.video}</span>)}
+                    {l.attachment && (isURL(l.attachment) ? <a href={l.attachment} target="_blank" rel="noopener noreferrer"><Icon name="clip" small /> Attachment</a> : <span>{l.attachment}</span>)}
+                  </div>}
+                </div>
+              );
+            })}
+          </div>
         );
-        if (!g.day) return <div key={'nd' + gi}>{list}</div>;
-        const [tag, name] = splitDay(g.day);
-        return <div key={g.day + gi} className="syl-day"><h3>{tag && <span className="dtag">{tag}</span>}{name || g.day}</h3>{list}</div>;
       })}
-    </div></section>
+    </section>
   );
 }
 
 /** Learner reviews of this course, read live from the ratings feed. */
-function Reviews({ id, r }) {
-  if (!r) return <section className="card"><div className="empty"><Icon name="star" /><b>No learner reviews yet</b><span>Ratings show here as soon as a learner reviews this course.</span></div></section>;
+function Reviews({ id, r, batches }) {
+  if (!r) {
+    const next = (batches || []).filter((b) => b.status !== 'Cancelled' && b.startDate >= new Date().toISOString().slice(0, 10)).sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+    return (
+      <div className="cd-blank"><div className="bi"><Icon name="star" /></div><h3>No learner reviews yet</h3>
+        <p>Ratings show here as soon as a learner reviews this course.{next && <> The next batch starts <b>{new Date(next.startDate + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</b>.</>}</p>
+        <div className="rv" aria-hidden="true">{[5, 4, 3, 2, 1].map((n) => <div key={n} className="rvr"><span>{n}★</span><span className="rvb"><i /></span><span>0</span></div>)}</div>
+      </div>
+    );
+  }
   return (
-    <section className="card crev">
-      <div className="crev-sum">
-        <div className="crev-avg"><b>{r.avg.toFixed(1)}</b><Feedback rating={r.avg} /><span className="note">{r.count} review{r.count === 1 ? '' : 's'}</span></div>
-        <ul className="crev-bars">{r.stars.map((n, i) => (
-          <li key={i}><span>{5 - i} star</span><span className="crev-track"><span style={{ width: (n / r.count) * 100 + '%' }} /></span><span className="num">{n}</span></li>
-        ))}</ul>
+    <section className="cd-rev">
+      <div className="cd-rev-sum">
+        <div className="avg"><b>{r.avg.toFixed(1)}</b><Feedback rating={r.avg} /><span className="note">{r.count} review{r.count === 1 ? '' : 's'}</span></div>
+        <div className="rv">{r.stars.map((n, i) => (
+          <div key={i} className="rvr"><span>{5 - i}★</span><span className="rvb on"><i style={{ width: (n / r.count) * 100 + '%' }} /></span><span>{n}</span></div>
+        ))}</div>
       </div>
       <h3 className="crev-h3">Who rated this course</h3>
       <RaterList by={{ course: id }} />
@@ -596,6 +627,10 @@ export default function CourseDetail({ back = '/courses', create = false }) {
     }, 700);
   };
   useEffect(() => () => clearTimeout(topicsTimer.current), []);
+  const patch = (o) => { setDraft((d) => ({ ...d, ...o })); setDirty(true); };
+  // the site's payment currency, shown next to the course price
+  const [currency, setCurrency] = useState('USD');
+  useEffect(() => { api.get('/api/learn/payments/config').then((r) => r?.currency && setCurrency(r.currency)).catch(() => {}); }, []);
   const set = (k) => (v) => {
     setDraft((d) => ({ ...d, [k]: v })); setDirty(true);
     if (k === 'topics' && v !== (draft?.topics ?? '')) syncLessons(v);
@@ -622,7 +657,7 @@ export default function CourseDetail({ back = '/courses', create = false }) {
       if (first === 'schedules') { setTab('schedule'); toast(`Not ${create ? 'created' : 'saved'}. ` + e.fields.schedules); }
       else if (first) {
         setTab('details');
-        const label = SECTIONS.flatMap((s) => s.f || []).find((f) => f.k === first)?.l || first;
+        const label = LBL[first] || first;
         toast(`Not ${create ? 'created' : 'saved'}. ${label}: ${e.fields[first]}`);
         // the field may be far down the page: bring it into view
         setTimeout(() => { const el = document.getElementById('d-' + first); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.focus({ preventScroll: true }); }, 50);
@@ -635,39 +670,158 @@ export default function CourseDetail({ back = '/courses', create = false }) {
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   });
 
+  const [custOn, setCustOn] = useState(false);
+  const custShown = custOn || !!draft?.customFor;
+  const [linkEdit, setLinkEdit] = useState(false);
+  const active = useActiveSection([tab, !!draft]);
+
   if (loading && !create) return <p className="note">Loading…</p>;
   if (!saved) return <div className="empty"><b>Course not found</b><span>It may have been deleted.</span><button className="btn sm" onClick={() => nav(back)}>Back to courses</button></div>;
   if (!draft) return null;
 
+  const code = create ? autoCode : draft.code;
+  const peopleN = !isAdmin ? null : create ? [draft.instructors.length ? 1 : 0, 1]
+    : [[(saved.authors || []).length || saved.authorText, (saved.ipOwners || []).length, draft.instructors.length].filter(Boolean).length, 3];
+  const cards = CARDS.filter((c) => !c.people || isAdmin);
+  const secs = cards.map((c) => ({ ...c, n: c.people ? peopleN : [c.k.filter((k) => filled(draft[k])).length, c.k.length] }));
+  const gaps = cards.flatMap((c) => (c.people
+    ? [['caQ', 'Course author', (saved.authors || []).length || saved.authorText], ['ipQ', 'IP owner (people)', (saved.ipOwners || []).length], ['pickQ', 'Instructors', draft.instructors.length]].filter((x) => !x[2]).map(([k, l]) => ({ k, l }))
+    : c.k.filter((k) => !filled(draft[k])).map((k) => ({ k: 'd-' + k, l: LBL[k] }))));
+  const reqs = [
+    { l: 'Course name', ok: filled(draft.name), need: true, s: 'Required' },
+    { l: 'Platform', ok: !!draft.platform, need: true, s: 'Sets the code' },
+    { l: 'Instructor', ok: draft.instructors.length > 0, s: 'Optional' },
+    { l: 'Outline status', ok: !!draft.outlineStatus, s: 'Optional' }
+  ];
+  const showRail = tab === 'details';
+  const upcomingN = (draft.schedules || []).filter((b) => b.endDate >= new Date().toISOString().slice(0, 10)).length;
+  const TABS = [['details', 'file', create ? 'Course details' : 'Details'], ['lessons', 'book', 'Curriculum & Lessons', draft.lessons.length], !authorOnly && ['schedule', 'clock', 'Schedule', upcomingN], ['syllabus', 'eye', create ? 'Syllabus preview' : 'Syllabus'], !create && ['reviews', 'star', 'Reviews', rated?.count]].filter(Boolean);
+  const fld = (k, extra = {}) => <Field key={k} id={'d-' + k} labelClass="lbl" label={LBL[k]} value={draft[k]} onChange={set(k)} error={errors[k]} {...extra} />;
+  const pdf = () => { if (dirty) toast('Save your changes first, so the PDF includes them'); else setPdfOpen(true); };
+  const menu = [
+    !readOnly && { l: 'Upload outline', i: 'file', on: () => setOutlineOpen(true), off: dirty, t: dirty ? 'Save your changes first' : 'Read a Word outline into this course' },
+    { l: 'Download PDF', i: 'download', on: pdf, t: dirty ? 'Save your changes first so the PDF includes them' : 'Download this course as a PDF' },
+    !readOnly && { l: 'Custom version', i: 'people', on: () => setCustomOpen(true), off: dirty, t: dirty ? 'Save your changes first' : 'Copy this course for one client' },
+    isAdmin && { sep: true },
+    isAdmin && { l: 'Delete course', i: 'trash', on: () => setConfirmDel(true), danger: true }
+  ].filter(Boolean);
+
+  const body = (id) => {
+    switch (id) {
+      case 'core': return (
+        <div className="g3">
+          {fld('name', { className: 'w2 cd-big', required: true, placeholder: create ? 'e.g. Data Quality Lifecycle using IBM Cloud Pak for Data' : '' })}
+          <StatusSelect id="d-status" value={draft.status} options={STATUSES} onChange={set('status')} error={errors.status} />
+          {create ? <PlatformCards value={draft.platform} onChange={set('platform')} error={errors.platform} />
+            : fld('platform')}
+          {create ? (
+            <div className="fg"><span className="lbl">Course code</span>
+              <div className="cd-code" id="d-code" aria-live="polite">{autoCode ? <b>{autoCode}</b> : <span className="ph">Choose the platform first</span>}</div>
+              <span className="note">Made automatically when you create the course.</span></div>
+          ) : fld('code', { required: true, className: 'cd-mono' })}
+          <CodeTags id="d-ibmCode" label={LBL.ibmCode} value={draft.ibmCode} onChange={set('ibmCode')} />
+          {fld('pmt', { placeholder: 'e.g. Yes / No / Planned' })}
+          {fld('vendor', { placeholder: 'e.g. IBM' })}
+          {fld('portfolio', { placeholder: 'e.g. watsonx' })}
+          {fld('product', { placeholder: 'e.g. watsonx.data intelligence' })}
+          <div className="fg wf"><span className="lbl">Custom version</span>
+            <div className="cd-custrow">
+              {!create && !saved?.customFor ? (<>
+                {/* a standard course: the switch makes a custom copy for a client, same as the Custom version button */}
+                <label className="cd-sw" title={dirty ? 'Save your changes first' : 'Copy this course for one client'}><input type="checkbox" checked={customOpen} disabled={dirty} onChange={() => setCustomOpen(true)} /><span />Custom version for a client</label>
+                <span className="note">{dirty ? 'Save your changes first.' : 'Makes a copy of this course for one client.'}</span>
+              </>) : (
+              <label className="cd-sw"><input type="checkbox" checked={custShown} onChange={(e) => { setCustOn(e.target.checked); if (!e.target.checked && draft.customFor) set('customFor')(''); }} /><span />Custom version for a client</label>)}
+              {custShown && (create || saved?.customFor) && <><label className="sr" htmlFor="d-customFor">Client name</label><input id="d-customFor" className="cd-in" placeholder="Client name" value={draft.customFor || ''} onChange={(e) => set('customFor')(e.target.value)} /></>}
+            </div></div>
+        </div>
+      );
+      case 'people': return (
+        <div className="cd-ppl">
+          <CourseAuthors course={saved} create={create} />
+          <CourseIpOwners course={saved} create={create} />
+          <div className="pbox" style={{ '--pc': '#0f9488' }}>
+            <div className="pt"><i><Icon name="people" small /></i>Instructors &amp; faculty<small>{draft.instructors.length} assigned</small></div>
+            <InstructorPicker value={draft.instructors} onChange={set('instructors')} />
+          </div>
+        </div>
+      );
+      case 'delivery': return (
+        <div className="g4">
+          <Seg id="d-delivery" className="w2" label={LBL.delivery} value={draft.delivery} options={['ILT', 'VILT', 'Self-paced', 'Blended']} onChange={set('delivery')} />
+          <Stepper id="d-duration" label={LBL.duration} step={0.5} value={draft.duration} onChange={set('duration')} error={errors.duration} />
+          <Stepper id="d-hours" label={LBL.hours} value={draft.hours} onChange={set('hours')} error={errors.hours} />
+          <OutlineSteps value={draft.outlineStatus} onChange={set('outlineStatus')} />
+          <div className="fg wf"><label className="lbl" htmlFor="d-outline">{LBL.outline}</label>
+            {isURL(draft.outline) && !linkEdit ? (
+              <div className="cd-file"><span className="fi">DOCX</span>
+                <div style={{ minWidth: 0 }}><b>{decodeURIComponent(String(draft.outline).split('/').pop())}</b><small>Linked outline · used for topics and objectives</small></div>
+                <a className="btn sm" href={draft.outline} target="_blank" rel="noopener noreferrer">Open</a>
+                <button type="button" className="btn sm ghost" onClick={() => setLinkEdit(true)}>Change link</button>
+              </div>
+            ) : <input id="d-outline" className="cd-in" value={draft.outline || ''} placeholder="https://… or document name" onChange={(e) => set('outline')(e.target.value)} />}
+          </div>
+        </div>
+      );
+      case 'topics': return (<>
+        {!readOnly && <OutlineDrop title={create && outlineDoc ? outlineDoc.filename : 'Drop a Word outline here'}
+          sub={create && outlineDoc ? 'Attached · it becomes the course outline when you create the course' : '.docx or .doc · topics, objectives and lessons are filled from it'}
+          onPick={create ? pickOutline : () => { if (dirty) toast('Save your changes first'); else setOutlineOpen(true); }} onFile={create ? fillFromOutline : undefined}
+          disabled={create && reading} busyLabel={reading ? 'Reading…' : undefined} />}
+        <RichText id="d-topics" labelClass="lbl" label={LBL.topics} placeholder="Add the topics covered, or upload a Word outline…" value={draft.topics} onChange={set('topics')} readOnly={readOnly} />
+        {lessonsSynced > 0 && <p className="note topics-sync"><Icon name="check" small />Curriculum &amp; Lessons now follows these topics: {lessonsSynced} lesson{lessonsSynced === 1 ? '' : 's'}. Save to keep the change.</p>}
+      </>);
+      case 'objectives': return <RichText id="d-objectives" labelClass="lbl" label={LBL.objectives} placeholder="What learners will be able to do…" value={draft.objectives} onChange={set('objectives')} readOnly={readOnly} />;
+      case 'audience': return (
+        <div className="g3">
+          {fld('description', { type: 'textarea', className: 'wf', placeholder: 'A short summary learners will see in the catalog' })}
+          <Seg id="d-skill" label={LBL.skill} value={draft.skill} options={SKILLS} onChange={set('skill')} />
+          <Stepper id="d-maxStudents" label={LBL.maxStudents} value={draft.maxStudents} onChange={set('maxStudents')} placeholder="Not set" error={errors.maxStudents} />
+          {fld('persona', { type: 'textarea', className: 'cd-short', placeholder: 'e.g. Data engineer' })}
+          {fld('prereqs', { type: 'textarea', className: 'w2 cd-short', placeholder: 'e.g. SQL basics' })}
+          {fld('labConfig', { placeholder: 'e.g. 1 VM per learner, 16 GB' })}
+          {fld('deliveryNotes', { type: 'textarea', className: 'wf cd-short', placeholder: 'Notes for the instructor' })}
+        </div>
+      );
+      case 'ops': return (
+        <div className="g4">
+          <Seg id="d-labLocation" className="w2" label={LBL.labLocation} value={draft.labLocation} options={LABLOC} onChange={set('labLocation')} />
+          <Seg id="d-ipOwner" className="w2" label={LBL.ipOwner} value={draft.ipOwner} options={IPOWN} onChange={set('ipOwner')} />
+          {[['planned', '#e8a54b'], ['release', '#16a34a'], ['retire', '#8a8486'], ['ibmRetire', '#4f5fd8']].map(([k, col]) => (
+            <DateField key={k} id={'d-' + k} label={LBL[k]} color={col} value={draft[k]} onChange={set(k)} error={errors[k]} />
+          ))}
+        </div>
+      );
+      case 'money': return (
+        <div className="g3">
+          <PriceBox c={draft} onPatch={patch} error={errors.price} readOnly={readOnly || !isAdmin} currency={currency} />
+          {fld('meetingLink', { className: 'w2', type: 'url', placeholder: 'https://zoom.us/j/…' })}
+          <p className="note cd-meetnote">Enrolled learners, free or paid, get a <b>Join class</b> button with this link. A batch’s own link (Schedule tab) is used instead for learners in that batch.</p>
+          {fld('dailyRate', { placeholder: '0' })}{fld('materialsCost', { placeholder: '0' })}{fld('labCost', { placeholder: '0' })}
+          <CostLine c={draft} />
+          {fld('learningPath', { placeholder: 'e.g. Data Engineer path' })}{fld('badge', { placeholder: 'Badge name' })}{fld('certification', { placeholder: 'Certification name' })}
+          {fld('recordSource', { className: 'w2', placeholder: 'e.g. Imported from catalog sheet' })}
+          {fld('notes', { type: 'textarea', className: 'wf cd-short', placeholder: 'Anything else the team should know' })}
+        </div>
+      );
+      default: return null;
+    }
+  };
+
   return (
-    <>
-      <section className="dhead">
-        <div className="l">
-          <button className="back" onClick={() => nav(back)}><Icon name="back" small />Courses</button>
-          {draft.code && <span className="code">{draft.code}</span>}<h1>{draft.name || (create ? 'New course' : 'Untitled course')}</h1>
-          <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}><StatusPill status={draft.status} />{draft.customFor && <span className="pill cv-pill" title={`Custom version for ${draft.customFor}`}>Custom · {draft.customFor}</span>}{draft.platform && <span className="chip">{draft.platform}</span>}{draft.product && <span className="pill warn" style={{ height: 22 }}>{draft.product}</span>}
-            {rated && <button type="button" className="crev-pill" onClick={() => setTab('reviews')} title="See learner reviews">★ {rated.avg.toFixed(1)} <span>({rated.count})</span></button>}</span>
-        </div>
-        <div className="actions">
-          {dirty && !create && <span className="unsaved">Unsaved changes</span>}
-          {create ? (<>
-            <span className="note">Only the course name is required: a code is made if you leave it blank. Everything else can be added now or later.</span>
-            <input ref={fileIn} type="file" accept=".docx,.doc" hidden onChange={(e) => fillFromOutline(e.target.files[0])} />
-            <button className="btn" onClick={pickOutline} disabled={reading} title="Fill this form from a Word outline (.docx, .doc)"><Icon name="file" small />{reading ? 'Reading…' : 'Upload outline'}</button>
-            <button className="btn" onClick={() => nav(back)}>Cancel</button>
-            <button className="btn primary" onClick={save} disabled={busy}><Icon name="plus" small />{busy ? 'Creating…' : 'Create course'}</button>
-          </>) : (<>
-          {!readOnly && <button className="btn" onClick={() => setOutlineOpen(true)} disabled={dirty} title={dirty ? 'Save your changes first' : 'Read a Word outline into this course'}><Icon name="file" small />Upload outline</button>}
-          {/* the PDF is built from the saved course, so unsaved edits have to be saved first */}
-          <button className="btn" title={dirty ? 'Save your changes first so the PDF includes them' : 'Download this course as a PDF'}
-            onClick={() => { if (dirty) toast('Save your changes first, so the PDF includes them'); else setPdfOpen(true); }}><Icon name="download" small />Download PDF</button>
-          <button className={`btn${readOnly ? ' primary' : ''}`} onClick={() => setCustomOpen(true)} disabled={dirty} title={dirty ? 'Save your changes first' : readOnly ? 'Make your own copy of this course to adapt' : 'Copy this course for one client'}><Icon name="people" small />{readOnly ? 'Create custom version' : 'Custom version'}</button>
-          {/* read-only: saving is only for their own batches on a course they teach */}
-          {(!readOnly || saved?.teaching) && <button className={`btn${readOnly ? '' : ' primary'}`} onClick={save} disabled={busy || (readOnly && !dirty)}><Icon name="save" small />{readOnly ? 'Save batches' : 'Save changes'}</button>}
-          {isAdmin && <button className="icon-btn" style={{ color: 'var(--red-ink)' }} onClick={() => setConfirmDel(true)} aria-label="Delete course" title="Delete course"><Icon name="trash" /></button>}
-          </>)}
-        </div>
-      </section>
+    <div className={`cd${create ? ' cd-new' : ''}`}>
+      {create && (
+        <section className="cd-ph">
+          <button className="cd-backp" onClick={() => nav(back)}><Icon name="back" small />Courses</button>
+          <h1>New course</h1>
+          <span className="cd-spill" style={{ '--sc': STATUS_COLOR[draft.status] || '#9a8f91' }}><i />{draft.status}</span>
+          <span className="sp" />
+          <input ref={fileIn} type="file" accept=".docx,.doc" hidden onChange={(e) => fillFromOutline(e.target.files[0])} />
+          <button className="btn" onClick={pickOutline} disabled={reading} title="Fill this form from a Word outline (.docx, .doc)"><Icon name="file" small />{reading ? 'Reading…' : 'Upload outline'}</button>
+          <button className="btn ghost" onClick={() => nav(back)}>Cancel</button>
+          <button className="btn primary" onClick={save} disabled={busy}><Icon name="plus" small />{busy ? 'Creating…' : 'Create course'}</button>
+        </section>
+      )}
       {readOnly && (
         <div className="ro-note" role="note"><Icon name="eye" small />
           <span><b>View only.</b> {saved?.teaching ? 'You teach this course, but only its Course Authors edit the content.' : 'You’re qualified to teach this course, but only its Course Authors edit the content.'}
@@ -681,60 +835,60 @@ export default function CourseDetail({ back = '/courses', create = false }) {
         <div className="cv-bar nc-doc"><span className="cv-for"><Icon name="file" small />Filled from <b>{outlineDoc.filename}</b> · the file is attached as the course outline when you create the course. Check the fields below.</span>
           <button type="button" className="linkbtn" onClick={() => setOutlineDoc(null)} title="Keep the filled-in fields but don't attach the file">Don't attach</button></div>
       )}
-      {tab !== 'schedule' && !authorOnly && <NextBatchBar batches={draft.schedules} onAll={() => setTab('schedule')} allLabel="Manage schedule"
-        none={<button type="button" className="nb nb-none" onClick={() => setTab('schedule')}><Icon name="cal" small />No upcoming batch scheduled. <b>Add one</b></button>} />}
-      <div className="tabs" role="tablist" aria-label="Course sections">
-        {[['details', 'file', 'Course Details & All Fields'], ['lessons', 'book', 'Curriculum & Lessons', draft.lessons.length], !authorOnly && ['schedule', 'clock', 'Schedule', (draft.schedules || []).filter((b) => b.endDate >= new Date().toISOString().slice(0, 10)).length], ['syllabus', 'eye', 'Syllabus Preview'], !create && ['reviews', 'star', 'Reviews', rated?.count]].filter(Boolean).map(([t, ic, l, n]) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}><Icon name={ic} small />{l}{n ? <span className="n">{n}</span> : null}</button>
-        ))}
+
+      <div className={`cd-main${showRail ? '' : ' full'}`}>
+        <div className="cd-col">
+          <div className="cd-trow">
+            {!create && <button type="button" className="cd-back" onClick={() => nav(back)} aria-label="Back to courses" title="Back to courses"><Icon name="back" small /></button>}
+            <div className="cd-tabs" role="tablist" aria-label="Course sections">
+              {TABS.map(([t, ic, l, n]) => (
+                <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}><Icon name={ic} small />{l}{n ? <span className="n">{n}</span> : null}</button>
+              ))}
+            </div>
+            {!create && (
+              <div className="cd-acts">
+                {dirty && <span className="cd-dirty"><i />Unsaved changes</span>}
+                {readOnly && <button className="btn primary" onClick={() => setCustomOpen(true)} disabled={dirty}><Icon name="people" small />Create custom version</button>}
+                <MoreMenu items={menu} />
+                {(!readOnly || saved?.teaching) && <button className={`btn${readOnly ? '' : ' primary'}`} onClick={save} disabled={busy || (readOnly && !dirty)}><Icon name="save" small />{readOnly ? 'Save batches' : 'Save changes'}</button>}
+              </div>
+            )}
+          </div>
+
+          {tab !== 'schedule' && tab !== 'details' && !authorOnly && <NextBatchBar batches={draft.schedules} onAll={() => setTab('schedule')} allLabel="Manage schedule"
+            none={<button type="button" className="nb nb-none" onClick={() => setTab('schedule')}><Icon name="cal" small />No upcoming batch scheduled. <b>Add one</b></button>} />}
+
+          {/* who teaches a course is the admin's to set and see: instructors don't get the People section */}
+          <fieldset className="ro-fs" disabled={readOnly}>
+            {tab === 'details' && (
+              <div className="cd-form">
+                {secs.map((s) => (
+                  <Sec key={s.id} id={s.id} title={s.t} desc={s.people && create ? 'Instructors can be linked now. Authors and IP owners are added after the course is created.' : s.d} count={s.n} active={active === s.id}>{body(s.id)}</Sec>
+                ))}
+                {custom.length > 0 && (
+                  <Sec id="extra" title="Additional fields" desc={`${custom.length} added from spreadsheet imports`}>
+                    <div className="g3">{custom.map((f) => (
+                      <Field key={f.key} id={'d-' + f.key} labelClass="lbl" label={f.label} value={draft.extra?.[f.key] || ''} onChange={(v) => { setDraft((d) => ({ ...d, extra: { ...(d.extra || {}), [f.key]: v } })); setDirty(true); }} />
+                    ))}</div>
+                  </Sec>
+                )}
+              </div>
+            )}
+            {tab === 'lessons' && <Lessons lessons={draft.lessons} onChange={set('lessons')} />}
+          </fieldset>
+          {tab === 'schedule' && !authorOnly && <ScheduleEditor course={draft} onChange={set('schedules')} error={errors.schedules} />}
+          {tab === 'syllabus' && <Syllabus c={draft} onGoLessons={() => setTab('lessons')} />}
+          {tab === 'reviews' && <Reviews id={id} r={rated} batches={draft.schedules} />}
+        </div>
+
+        {showRail && (
+          <aside className="cd-rail" aria-label="Course summary">
+            <PreviewCard c={draft} code={code} showBatch={!create && !authorOnly} onManage={() => setTab('schedule')} />
+            <Completeness secs={secs.map((s) => ({ ...s, short: s.s }))} gaps={create ? null : gaps} reqs={create ? reqs : null} active={active}
+              onJump={(sid) => document.getElementById('sec-' + sid)?.scrollIntoView({ behavior: 'smooth', block: 'start' })} onGap={jumpTo} />
+          </aside>
+        )}
       </div>
-      {/* who teaches a course is the admin's to set and see: instructors don't get the Instructors section */}
-      <fieldset className="ro-fs" disabled={readOnly}>
-      {tab === 'details' && SECTIONS.filter((s) => isAdmin || !s.picker).map((s) => (<Fragment key={s.t}>
-        {/* just before the instructors: who owns the content (admins) */}
-        {s.picker && isAdmin && <><CourseAuthors course={saved} create={create} /><CourseIpOwners course={saved} create={create} /></>}
-        <section className="card sec">
-          <h2><span className="cico"><Icon name={s.i} small /></span>{s.t}{s.picker && <span className="note"> ({draft.instructors.length} assigned)</span>}
-            {s.upload && <button className="btn sm sec-act" onClick={() => (create ? pickOutline() : setOutlineOpen(true))} disabled={create ? reading : dirty} title={!create && dirty ? 'Save your changes first' : 'Fill topics and objectives from a Word outline'}><Icon name="upload" small />Upload from Word</button>}</h2>
-          {s.upload && <p className="note" style={{ margin: 0 }}>Type here and format with the toolbar, paste from Word, or upload a Word outline (.docx, .doc). Bold text, headings and bullet levels are kept.</p>}
-          {s.picker ? <InstructorPicker value={draft.instructors} onChange={set('instructors')} /> : (
-            <div className={s.g}>{s.f.map((f) => f.type === 'rich' ? (
-              <div key={f.k} className="rich-cell">
-                <RichText id={'d-' + f.k} labelClass="lbl" label={f.l} placeholder={f.ph} value={draft[f.k]} onChange={set(f.k)} readOnly={readOnly} />
-                {f.k === 'topics' && lessonsSynced > 0 && <p className="note topics-sync"><Icon name="check" small />Curriculum &amp; Lessons now follows these topics: {lessonsSynced} lesson{lessonsSynced === 1 ? '' : 's'}. Save to keep the change.</p>}
-              </div>
-            ) : create && f.k === 'platform' ? (
-              // a new course: the platform is chosen from the code categories, and it makes the course code
-              <Field key={f.k} id="d-platform" labelClass="lbl" className={f.w || ''} label="Platform" type="select" hideEmpty
-                options={[{ value: '', label: 'Choose a platform…' }, ...CODE_PLATFORMS.map(([name, k]) => ({ value: name, label: `${name}  (HAZ-${k}-…)` }))]}
-                value={draft.platform || ''} onChange={set('platform')} error={errors.platform} />
-            ) : create && f.k === 'code' ? (
-              // a new course's code is made automatically from its platform
-              <div key={f.k} className={`fg ${f.w || ''}`}>
-                <label className="lbl" htmlFor="d-code">Course code</label>
-                <input id="d-code" readOnly value={autoCode || ''} placeholder="Choose the platform first" className="auto-code" aria-describedby="d-code-note" />
-                <span id="d-code-note" className="note">Made automatically from the platform when you create the course.</span>
-              </div>
-            ) : (
-              <Field key={f.k} id={'d-' + f.k} labelClass="lbl" className={f.w || ''} label={f.l} type={f.type || 'text'} options={f.o} required={!!f.req && !(create && f.k === 'code')} hideEmpty={!!f.req}
-                placeholder={create && f.k === 'code' ? (autoCode ? `Leave blank for ${autoCode}` : 'Leave blank to make one') : f.ph} step={f.step} value={draft[f.k]} onChange={set(f.k)} error={errors[f.k]} />
-            ))}</div>
-          )}
-        </section>
-      </Fragment>))}
-      {tab === 'details' && custom.length > 0 && (
-        <section className="card sec">
-          <h2><span className="cico"><Icon name="plus" small /></span>Additional fields <span className="note">({custom.length}, added from spreadsheet imports)</span></h2>
-          <div className="g3">{custom.map((f) => (
-            <Field key={f.key} id={'d-' + f.key} labelClass="lbl" label={f.label} value={draft.extra?.[f.key] || ''} onChange={(v) => { setDraft((d) => ({ ...d, extra: { ...(d.extra || {}), [f.key]: v } })); setDirty(true); }} />
-          ))}</div>
-        </section>
-      )}
-      {tab === 'lessons' && <Lessons lessons={draft.lessons} onChange={set('lessons')} />}
-      </fieldset>
-      {tab === 'schedule' && !authorOnly && <ScheduleEditor course={draft} onChange={set('schedules')} error={errors.schedules} />}
-      {tab === 'syllabus' && <Syllabus c={draft} onGoLessons={() => setTab('lessons')} />}
-      {tab === 'reviews' && <Reviews id={id} r={rated} />}
 
       {!create && <CustomVersionDialog open={customOpen} course={saved} back={back} onClose={() => setCustomOpen(false)} />}
       {!create && <OutlineDialog open={outlineOpen} courseId={id} onClose={() => setOutlineOpen(false)} onDone={() => { setDraft(null); }} />}
@@ -746,6 +900,31 @@ export default function CourseDetail({ back = '/courses', create = false }) {
           <button className="btn" onClick={() => { setDirty(false); blocker.proceed?.(); }}>Discard changes</button>
           {!create && <button className="btn primary" onClick={async () => { if (await save()) blocker.proceed?.(); else blocker.reset?.(); }}><Icon name="save" small />Save and continue</button>}
         </>} />
-    </>
+    </div>
+  );
+}
+
+/** "More" menu: the less-used course actions. */
+function MoreMenu({ items }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const out = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', out); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div className="cd-menu" ref={box}>
+      <button type="button" className="btn" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((o) => !o)}>More<Icon name="down" small /></button>
+      {open && (
+        <div className="cd-mlist" role="menu">
+          {items.map((x, i) => (x.sep ? <hr key={i} /> : (
+            <button key={x.l} type="button" role="menuitem" className={x.danger ? 'danger' : ''} disabled={x.off} title={x.t} onClick={() => { setOpen(false); x.on(); }}><Icon name={x.i} small />{x.l}</button>
+          )))}
+        </div>
+      )}
+    </div>
   );
 }

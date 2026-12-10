@@ -108,6 +108,7 @@ export default function Course() {
           <span className="l-inst"><span className="l-inst-av" aria-hidden="true">{(c.instructor.name || '?')[0]}</span><b>{c.instructor.name || 'Hazdemy instructor'}</b><span className="note">| {c.instructor.title}</span></span>
           <span className="l-meta">{c.rating != null && <span><span className="st">★</span><b>{c.rating.toFixed(1)}</b>&nbsp;({c.ratings})</span>}<span><Icon name="book" small />{c.lessons.length} lessons</span><span><Icon name="clock" small />{hoursLabel(c.hours)}</span>{c.delivery && <span><Icon name="people" small />{c.delivery}</span>}{e?.deadline && <span><Icon name="cal" small />Deadline {shortDate(e.deadline)}</span>}</span>
           <div className="l-extra">
+            {e?.meetingLink && <a className="btn sm primary l-join" href={e.meetingLink} target="_blank" rel="noopener noreferrer"><Icon name="ext" small />Join class</a>}
             <Link className="btn sm" to={q('/learn/advisor', { course: c.id })}><Icon name="msg" small />Ask Hazdemy</Link>
             {!e && <button type="button" className={`btn sm l-wish${c.wishlisted ? ' on' : ''}`} onClick={toggleWish} aria-pressed={!!c.wishlisted}><Icon name="heart" small />{c.wishlisted ? 'In wishlist' : 'Wishlist'}</button>}
             {!e && !c.schedule?.length && <button type="button" className="btn sm" onClick={() => setReq('batch')}><Icon name="cal" small />Request a new batch</button>}
@@ -120,11 +121,11 @@ export default function Course() {
           {confirming ? <span className="note" role="status">Confirming your payment…</span> : e ?(needsReview ? <button className="btn primary" onClick={() => setTab('reviews')}><Icon name="star" small />Review to get certificate</button>
             : certId ? <a className="btn primary" href={q(`/api/learn/certificates/${certId}/pdf`)} download><Icon name="award" small />Download certificate</a>
             : c.lessons.length ? <button className="btn primary" onClick={() => open(current)}><Icon name="play" small />{e.progress ? 'Continue' : 'Start Course'}</button> : null)
-            : (<><b className={`l-price big${hasPrice(c) ? '' : ' ask'}`}>{price(c.price)}</b>{!hasPrice(c)
+            : (<><b className={`l-price big${c.free ? ' free' : hasPrice(c) ? '' : ' ask'}`}>{price(c.price, c.free)}</b>{!hasPrice(c)
               ? <button className="btn primary" onClick={() => setReq('details')}><Icon name="msg" small />Ask for details</button>
               : c.schedule?.length
               ? <button className="btn primary" onClick={() => setTab('schedule')}><Icon name="cal" small />Choose a batch</button>
-              : <button className="btn primary" onClick={() => setBuy({})}>Enroll now<Icon name="arrow" small /></button>}</>)}
+              : <button className="btn primary" onClick={() => setBuy({})}>{c.free ? 'Enroll for free' : 'Enroll now'}<Icon name="arrow" small /></button>}</>)}
         </div>
       </section>
       {e?.completed && (needsReview
@@ -216,7 +217,7 @@ export default function Course() {
           {e && <section className="card">{needsReview && <p className="l-revgate"><Icon name="award" small />Submit your review to unlock your certificate.</p>}<ReviewBox courseId={c.id} instructor={c.instructor?.name} mine={c.myReview} onSaved={() => { if (needsReview) toast('Thanks for your review! Your certificate is ready.'); reload(); reloadSummary(); }} /></section>}
         </div>
       )}
-      <Checkout course={buy ? { ...c, lessons: c.lessons.length } : null} batch={buy?.batch} onClose={() => setBuy(null)} />
+      <Checkout course={buy ? { ...c, lessons: c.lessons.length } : null} batch={buy?.batch} onClose={() => setBuy(null)} onEnrolled={() => { reload(); reloadSummary(); }} />
       <RequestDialog kind={req} course={c} current={(c.schedule || []).find((b) => b.id === e?.batch?.id) || e?.batch} onClose={() => setReq('')} onDone={reloadReqs} />
     </>
   );

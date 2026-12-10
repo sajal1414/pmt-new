@@ -260,6 +260,7 @@ export function mountAdminPages(app, { wrap, HttpError, load, save, uid, log, ba
     const int = (k, lo, hi, msg) => { if (!(k in b)) return; const v = Math.round(+b[k]); if (!(v >= lo && v <= hi)) f[k] = msg; else next[k] = v; };
     int('sessionHours', 1, 72, 'Use 1 to 72 hours.'); int('lockAfter', 3, 20, 'Use 3 to 20 attempts.'); int('lockMinutes', 1, 240, 'Use 1 to 240 minutes.');
     if ('learnerStatuses' in b) next.learnerStatuses = [...new Set((Array.isArray(b.learnerStatuses) ? b.learnerStatuses : []).map((x) => String(x).trim().slice(0, 60)).filter(Boolean))].slice(0, 50);
+    if ('twoStepRequired' in b) { if (['off', 'admins', 'staff', 'everyone'].includes(b.twoStepRequired)) next.twoStepRequired = b.twoStepRequired; else f.twoStepRequired = 'Choose who must use 2-step verification.'; }
     if ('currency' in b) next.currency = CURRENCIES.includes(String(b.currency).toUpperCase()) ? String(b.currency).toUpperCase() : '';
     if (!next.siteName) f.siteName = 'Enter a name.';
     if (next.supportEmail && !EMAIL.test(next.supportEmail)) f.supportEmail = 'Enter an email like support@company.com.';

@@ -123,7 +123,8 @@ export default function Advisor() {
     const base = [['Get details', 'details'], ['Help me choose', 'choose']];
     const counts = LEVELS.map((l) => (courses || []).filter((x) => x.level === l).length);
     const A = {
-      pricing: c && c.price ? `**${c.name}** is listed at ${price(c.price)}. For team bookings, private sessions or onsite delivery, our team can send you a tailored quote.`
+      pricing: c && c.free ? `**${c.name}** is free: enroll from its course page, no payment needed. For team bookings, private sessions or onsite delivery, our team can send you a tailored quote.`
+        : c && c.price ? `**${c.name}** is listed at ${price(c.price)}. For team bookings, private sessions or onsite delivery, our team can send you a tailored quote.`
         : 'Prices depend on the course, how it\'s delivered (online, onsite or private) and how many people are joining. Tell me which course you\'re interested in, or tap **Get details** and our team will send you a quote.',
       delivery: 'Every course is instructor-led, and you can take it three ways: **online** in a live virtual classroom, **onsite** at your office, or as a **private** session just for your team.',
       certificate: `${c && c.certification ? `**${c.name}** helps you prepare for: ${c.certification}. ` : ''}Every course gives you a Hazdemy certificate of completion once you finish all its lessons and leave a review.`,
@@ -349,7 +350,7 @@ function CourseCard({ c, step, q, nav, onAct }) {
 }
 
 function Details({ c, price, q, nav, onAct }) {
-  const rows = [['Code', c.code], ['Area', areaOf(c)], ['Product', c.product || '—'], ['Level', c.level], ['Length', lengthLabel(c)], c.rating != null && ['Rating', `★ ${c.rating.toFixed(1)}`], c.learners > 0 && ['Learners', String(c.learners)], ['Delivery', 'Instructor-led: online, onsite or private'], c.price && ['Price', price(c.price)], ['Status', c.published ? 'Open for enrolment' : 'Coming soon']].filter(Boolean);
+  const rows = [['Code', c.code], ['Area', areaOf(c)], ['Product', c.product || '—'], ['Level', c.level], ['Length', lengthLabel(c)], c.rating != null && ['Rating', `★ ${c.rating.toFixed(1)}`], c.learners > 0 && ['Learners', String(c.learners)], ['Delivery', 'Instructor-led: online, onsite or private'], (c.free || c.price) && ['Price', price(c.price, c.free)], ['Status', c.published ? 'Open for enrolment' : 'Coming soon']].filter(Boolean);
   return (
     <div className="adv-card">
       <div className="adv-ch"><CourseThumb course={thumb(c)} /><span className="tx"><b>{c.name}</b></span></div>

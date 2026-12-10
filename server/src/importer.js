@@ -8,7 +8,7 @@ const COURSE_ALIAS = {
   'duration (days)': 'duration', duration: 'duration', 'number of hours': 'hours', hours: 'hours', modality: 'delivery', 'course outline status': 'outlineStatus', 'link to course outline': 'outline',
   'course outline': 'outline', 'course description': 'description', description: 'description', 'course author email': 'author', 'planned completion date': 'planned', 'release date': 'release',
   'retire date': 'retire', 'ibm retirement date': 'ibmRetire', 'max students': 'maxStudents', 'pre reqs': 'prereqs', prerequisites: 'prereqs', objectives: 'objectives', 'learning objectives': 'objectives', 'course objectives': 'objectives', topics: 'topics', 'course topics': 'topics', 'topics covered': 'topics', persona: 'persona', 'lab configuration': 'labConfig',
-  'delivery instruction notes': 'deliveryNotes', 'instructor daily rate': 'dailyRate', 'materials cost': 'materialsCost', 'lab cost': 'labCost', 'learning path': 'learningPath', badge: 'badge',
+  'delivery instruction notes': 'deliveryNotes', 'instructor daily rate': 'dailyRate', 'materials cost': 'materialsCost', 'lab cost': 'labCost', price: 'price', 'course price': 'price', 'list price': 'price', 'learner price': 'price', 'price per learner': 'price', 'learning path': 'learningPath', badge: 'badge',
   certification: 'certification', notes: 'notes', 'record source': 'recordSource', 'create date': 'created', 'created date': 'created',
   // the headers of Hazdemy's own CSV export (and the field names older exports used), so an export imports back as it is
   'course author': 'author', 'course authors': 'author', author: 'author', 'ip owned by': '_skip', ipowners: '_skip',
@@ -59,6 +59,16 @@ export function unmangle(s) {
   });
 }
 const str = (v) => (v instanceof Date ? (isNaN(v) ? '' : `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`) : unmangle(String(v ?? '').trim()));
+/** A Price cell: a number above 0 is the price, "Free" or 0 makes the course free, "Price on request" (or anything else) clears the price. Blank: no price set. */
+const priceCell = (v) => {
+  const s = str(v).trim();
+  if (!s) return { price: '', pricing: '' };
+  if (/^free$/i.test(s)) return { price: '', pricing: 'free' };
+  const n = parseFloat(s.replace(/[^0-9.,-]/g, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.'));
+  return isNaN(n) || n < 0 ? { price: '', pricing: '' } : n === 0 ? { price: '', pricing: 'free' } : { price: Math.round(n * 100) / 100, pricing: '' };
+};
+/** How a course's price reads, to compare a sheet with what's saved. */
+export const priceLabel = (c) => (c?.pricing === 'free' ? 'Free' : +c?.price > 0 ? String(+c.price) : 'Price on request');
 const num = (v) => { const s = str(v); if (s === '') return ''; const n = parseFloat(s.replace(',', '.')); return isNaN(n) ? '' : n; };
 // dates as Excel writes them in different countries: 2026-08-30, 30-08-2026, 30/08/2026, 30.08.2026, 8/30/2026, 30-08-26.
 // "05-08-2026" could be either way round: day first is the default (how Excel shows dates here); `monthFirst` reads it the other way
@@ -225,7 +235,7 @@ export function analyse(kind, sheets, db, { replace = false, sheet = null, filen
           duration: num(raw.duration), hours: num(raw.hours), outlineStatus: pickOpt(str(raw.outlineStatus), OUTLINE), outline: str(raw.outline), description: str(raw.description),
           skill: pickOpt(str(raw.skill), SKILLS), maxStudents: num(raw.maxStudents), prereqs: str(raw.prereqs), objectives: str(raw.objectives), topics: str(raw.topics), persona: str(raw.persona), labConfig: str(raw.labConfig), deliveryNotes: str(raw.deliveryNotes),
           labLocation: pickOpt(rebrand(str(raw.labLocation)), LABLOC), ipOwner: pickOpt(rebrand(str(raw.ipOwner)), IPOWN), author: str(raw.author), planned: iso(raw.planned), release: iso(raw.release), retire: iso(raw.retire),
-          ibmRetire: iso(raw.ibmRetire), dailyRate: str(raw.dailyRate), materialsCost: str(raw.materialsCost), labCost: str(raw.labCost), learningPath: str(raw.learningPath), badge: str(raw.badge),
+          ibmRetire: iso(raw.ibmRetire), dailyRate: str(raw.dailyRate), materialsCost: str(raw.materialsCost), labCost: str(raw.labCost), ...priceCell(raw.price), learningPath: str(raw.learningPath), badge: str(raw.badge),
           certification: str(raw.certification), recordSource: str(raw.recordSource) || filename, notes: str(raw.notes), created: iso(raw.created) || today()
         });
       }
@@ -263,6 +273,7 @@ export function analyse(kind, sheets, db, { replace = false, sheet = null, filen
       for (const k of new Set(hdr)) {
         if (!k || k[0] === '_' || fixedKeys.has(k) || str(raw[k]) === '') continue;
         const cf = k.startsWith('cf:'), was = cf ? ex?.extra?.[k.slice(3)] : ex?.[k], now = cf ? rec.extra?.[k.slice(3)] : rec[k];
+        if (k === 'price') { if (priceLabel(ex) !== priceLabel(rec)) diff.price = { from: priceLabel(ex), to: priceLabel(rec) }; continue; }
         // an ambiguous date ("05-08-2026") is unchanged if either reading is the saved date
         if (DATE_FIELDS.has(k) && iso(raw[k], true) === comparable(k, was)) continue;
         if (comparable(k, was) !== comparable(k, now)) diff[k] = { from: shown(k, was), to: shown(k, now) };
@@ -312,6 +323,7 @@ export function sampleWorkbook(kind) {
     const L = [['Course Code', 'Order', 'Lesson Title', 'Timeline (mins)', 'Video Link', 'Attachment', 'Article'],
       ['HAZ-XX-101', 1, 'Introduction and architecture', 45, 'https://example.com/video1', '', 'Overview of the platform and its components.'],
       ['HAZ-XX-101', 2, 'Building your first integration', 90, '', 'https://example.com/lab1.pdf', 'Guided lab.']];
+    C[0].push('Price'); C[1].push(499); // a number, Free, or blank for price on request
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(C), 'Courses');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(L), 'Lessons');
   } else {

@@ -3,7 +3,8 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth.jsx';
 import { api } from '../api.js';
 import Icon from '../components/Icon.jsx';
-import AuthShowcase from '../components/AuthShowcase.jsx';
+import AuthVisual from '../components/AuthVisual.jsx';
+import { CodeInput, TwoStepSetup } from '../components/TwoStep.jsx';
 
 /** Input with a leading icon; password fields get a show/hide toggle and a Caps Lock warning. */
 function AuthField({ id, label, icon, error, type = 'text', hint, aside, ...props }) {
@@ -47,6 +48,39 @@ function StrengthMeter({ value }) {
   );
 }
 
+/** Six boxes for the authenticator code: typing moves on, Backspace goes back, a pasted code fills them all. */
+function OtpBoxes({ value, onChange, bad }) {
+  const refs = useRef([]);
+  const digits = Array.from({ length: 6 }, (_, i) => value[i] || '');
+  useEffect(() => { const t = setTimeout(() => refs.current[0]?.focus(), 60); return () => clearTimeout(t); }, []);
+  const fill = (i, str) => {
+    const d = str.replace(/\D/g, '').slice(0, 6 - i);
+    if (!d) return;
+    const next = (value.slice(0, i).padEnd(i, ' ') + d + value.slice(i + d.length)).slice(0, 6).replace(/\s/g, '');
+    onChange(next);
+    // all six in: move to the Verify button, so the trust box can still be ticked and Enter sends it
+    if (next.length === 6) refs.current[0]?.closest('form')?.querySelector('button[type=submit]')?.focus(); else refs.current[Math.min(5, i + d.length)]?.focus();
+  };
+  const clearAt = (i) => onChange(value.slice(0, i) + value.slice(i + 1));
+  return (
+    <fieldset className={`hz-otp${bad ? ' bad' : ''}`}>
+      <legend className="sr-only">6-digit code</legend>
+      {digits.map((d, i) => (
+        <input key={i} ref={(el) => { refs.current[i] = el; }} id={i ? undefined : 'l-code'} className={d ? 'fill' : ''} value={d}
+          inputMode="numeric" autoComplete={i ? 'off' : 'one-time-code'} aria-label={`Digit ${i + 1}`}
+          onChange={(e) => { const v = e.target.value.replace(/\D/g, ''); if (v) fill(i, v.length > 1 && d ? v.replace(d, '') || v : v); else clearAt(i); }}
+          onKeyDown={(e) => {
+            if (e.key === 'Backspace' && !d && i > 0) { e.preventDefault(); clearAt(i - 1); refs.current[i - 1]?.focus(); }
+            else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); refs.current[i - 1]?.focus(); }
+            else if (e.key === 'ArrowRight' && i < 5) { e.preventDefault(); refs.current[i + 1]?.focus(); }
+          }}
+          onPaste={(e) => { e.preventDefault(); fill(i, e.clipboardData.getData('text')); }}
+          onFocus={(e) => e.target.select()} />
+      ))}
+    </fieldset>
+  );
+}
+
 const Submit = ({ busy, children, busyText }) => (
   <button className="btn primary af-submit" type="submit" disabled={busy}>{busy ? <><span className="spin" aria-hidden="true" />{busyText}</> : children}</button>
 );
@@ -54,7 +88,7 @@ const Alert = ({ children }) => <p className="login-alert" role="alert"><Icon na
 const blank = { name: '', email: '', password: '', current: '', next: '', confirm: '', role: 'learner' };
 
 export default function Login() {
-  const { user, error: bootError, login, changePassword, logout } = useAuth();
+  const { user, error: bootError, login, verifyCode, refresh, changePassword, logout } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
   // Where to go after signing in depends on the role: admins land on the admin dashboard, instructors on theirs.
@@ -73,10 +107,15 @@ export default function Login() {
   const typed = useRef(''); // password used to sign in, reused as "current" when a new one is required
   const set = (k) => (e) => { const v = e.target.value; setF((s) => ({ ...s, [k]: v })); setErr((x) => (x[k] ? { ...x, [k]: '' } : x)); };
   const pending = user?.status === 'Password pending';
+  const setup2 = !!user && !pending && user.twoStepSetup; // 2-step is required for this account and not set up yet
+  const [challenge, setChallenge] = useState(null); // { ticket, email }: password accepted, waiting for the app code
+  const [code, setCode] = useState('');
+  const [useBackup, setUseBackup] = useState(false);
+  const [trust, setTrust] = useState(false);
   useEffect(() => { setErr({}); setMsg(''); setForgot(false); }, [pending, mode]);
 
   if (user === undefined) return <div className="boot" aria-busy="true" />;
-  if (user && !pending) return <Navigate to={from} replace />;
+  if (user && !pending && !setup2) return <Navigate to={from} replace />;
 
   const run = async (fn) => {
     setBusy(true); setMsg('');
@@ -84,7 +123,19 @@ export default function Login() {
   };
   const signIn = (e) => {
     e.preventDefault(); setOk('');
-    run(async () => { await login(f.email, f.password, remember); typed.current = f.password; setErr({}); });
+    run(async () => {
+      const r = await login(f.email, f.password, remember); typed.current = f.password; setErr({});
+      if (r.codeNeeded) { setChallenge({ ticket: r.ticket, email: r.email }); setCode(''); setUseBackup(false); }
+    });
+  };
+  const sendCode = (e, typedCode = code) => {
+    e?.preventDefault();
+    if (busy) return;
+    if (!useBackup && typedCode.replace(/\D/g, '').length < 6) { setMsg('Enter all 6 digits from your authenticator app.'); return; }
+    run(async () => {
+      try { await verifyCode(challenge.ticket, typedCode, { backup: useBackup, trust }); setChallenge(null); }
+      catch (x) { if (x.status === 401 && /took too long|Sign in again/.test(x.message)) setChallenge(null); else if (!useBackup) setCode(''); throw x; }
+    });
   };
   const signUp = (e) => {
     e.preventDefault();
@@ -108,23 +159,44 @@ export default function Login() {
   const matchHint = (a, b) => (b && a === b ? 'Passwords match.' : undefined);
 
   return (
-    <div className="auth">
-      <section className="auth-visual">
-        <div className="brand"><img className="brand-img on-light" src="/brand/hazdemy-logo.png" alt="Hazdemy Learning Services" /><img className="brand-img on-dark" src="/brand/hazdemy-logo-white.png" alt="" aria-hidden="true" /></div>
-        <AuthShowcase />
-        <div className="auth-copy">
-          <h2>Every course, instructor and learner on one map.</h2>
-          <p>Plan your catalog, match the right instructors and keep delivery on track.</p>
-          <ul className="auth-chips"><li>Course catalog</li><li>Instructor matching</li><li>Excel import</li></ul>
-        </div>
-      </section>
+    <div className="auth hz">
+      <AuthVisual />
 
-      <main className="auth-panel">
-        <div className="card login-card">
-          {pending ? (
+      <main className="hz-side">
+        <div className={`hz-box${setup2 && !challenge ? ' wide' : ''}`}>
+          <div className="hz-logo"><img className="brand-img on-light" src="/brand/hazdemy-logo.png" alt="Hazdemy Learning Services" /><img className="brand-img on-dark" src="/brand/hazdemy-logo-white.png" alt="" aria-hidden="true" /></div>
+          {challenge && !user ? (
+            <form className="login-form" noValidate onSubmit={sendCode}>
+              <button className="hz-back" type="button" onClick={() => { setChallenge(null); setMsg(''); }}><Icon name="left" small />Back to sign in</button>
+              <div className="lf-head">
+                <span className="hz-sent"><Icon name={useBackup ? 'lock' : 'shield'} /></span>
+                <h1>2-step verification</h1>
+                <p className="note">{useBackup ? <>Enter one of the backup codes you saved for <b>{challenge.email}</b>. Each code works once.</> : <>Enter the 6-digit code from your authenticator app for Hazdemy (<b>{challenge.email}</b>).</>}</p>
+              </div>
+              {msg && <Alert>{msg}</Alert>}
+              {useBackup
+                ? <CodeInput key="b" id="l-code" value={code} onChange={(v) => { setCode(v); setMsg(''); }} autoFocus backup />
+                : <OtpBoxes key="a" value={code} bad={!!msg} onChange={(v) => { setCode(v); setMsg(''); }}/>}
+              <label className="af-check"><input type="checkbox" checked={trust} onChange={(e) => setTrust(e.target.checked)} /><span>Trust this device for 30 days</span></label>
+              <Submit busy={busy} busyText="Checking…">Verify</Submit>
+              <div className="hz-alt">
+                <button type="button" className="linkbtn" onClick={() => { setUseBackup((b) => !b); setCode(''); setMsg(''); }}>{useBackup ? 'Use authenticator app' : 'Lost your phone? Use a backup code'}</button>
+              </div>
+              {useBackup && <p className="login-info"><Icon name="people" small />No backup codes either? Ask a Hazdemy admin to reset your 2-step verification on the Users page.</p>}
+            </form>
+          ) : setup2 ? (
+            <div className="login-form">
+              <div className="lf-head">
+                <span className="hz-sent"><Icon name="shield" /></span>
+                <h1>Set up 2-step verification</h1>
+                <p className="note">Your account (<b>{user.email}</b>) needs a code from an authenticator app to sign in. It takes about a minute.</p>
+              </div>
+              <TwoStepSetup onDone={async () => { await refresh(); nav(from, { replace: true }); }} onCancel={() => logout()} cancelLabel="Sign out" />
+            </div>
+          ) : pending ? (
             <form className="login-form" noValidate onSubmit={setPassword}>
               <div className="lf-head">
-                <span className="lf-badge"><Icon name="lock" /></span>
+                <span className="hz-sent"><Icon name="lock" /></span>
                 <h1>Set your password</h1>
                 <p className="note">Signed in as <b>{user.email}</b>. Choose your own password to continue.</p>
               </div>
@@ -141,7 +213,8 @@ export default function Login() {
             </form>
           ) : (
             <>
-              <div className={`tabs auth-tabs${mode === 'signup' ? ' second' : ''}`} role="tablist" aria-label="Account">
+              <div className="hz-seg" data-v={mode} role="tablist" aria-label="Account">
+                <span className="hz-ink" aria-hidden="true" />
                 {[['signin', 'Sign in'], ['signup', 'Sign up']].map(([m, l]) => (
                   <button key={m} type="button" role="tab" aria-selected={mode === m} aria-controls="auth-form" onClick={() => switchTo(m)}>{l}</button>
                 ))}
@@ -150,12 +223,12 @@ export default function Login() {
                 <form id="auth-form" key="in" className="login-form" noValidate onSubmit={signIn}>
                   <div className="lf-head"><h1>Welcome back</h1><p className="note">Sign in to manage courses, instructors and users.</p></div>
                   {ok && <p className="login-ok" role="status"><Icon name="check" small />{ok}</p>}
+                  {(msg || bootError) && <Alert>{msg || bootError}</Alert>}
                   <AuthField id="l-email" label="Email" icon="mail" type="email" placeholder="name@company.com" autoComplete="username" autoFocus={!f.email} value={f.email} onChange={set('email')} error={err.email} />
                   <AuthField id="l-password" label="Password" icon="lock" type="password" placeholder="Your password" autoComplete="current-password" autoFocus={!!f.email} value={f.password} onChange={set('password')} error={err.password}
                     aside={<button type="button" className="linkbtn" onClick={() => setForgot((v) => !v)} aria-expanded={forgot}>Forgot password?</button>} />
                   {forgot && <p className="login-info"><Icon name="shield" small />Ask a Hazdemy admin to set a temporary password for you on the Users page. You’ll choose a new one when you sign in.</p>}
                   <label className="af-check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /><span>Keep me signed in for 30 days</span></label>
-                  {(msg || bootError) && <Alert>{msg || bootError}</Alert>}
                   <Submit busy={busy} busyText="Signing in…">Sign in<Icon name="right" small /></Submit>
                   <p className="note center">New to Hazdemy? <button type="button" className="linkbtn" onClick={() => switchTo('signup')}>Create an account</button></p>
                 </form>
@@ -181,8 +254,8 @@ export default function Login() {
               )}
             </>
           )}
+          <p className="hz-foot"><Icon name="shieldo" small />Secure sign-in · © 2026 Hazdemy</p>
         </div>
-        <p className="note login-foot"><Icon name="shieldo" small />Secure sign-in · © 2026 Hazdemy</p>
       </main>
     </div>
   );

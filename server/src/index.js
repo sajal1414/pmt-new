@@ -22,9 +22,10 @@ import { mountBrand } from './brand.js';
 import { mountAdmin } from './admin.js';
 import { sampleMode } from './seed.js';
 import { mountPublicApi, mountApiAdmin } from './public-api.js';
-import { cleanSchedules, autoSchedule, validZone } from './schedule.js';
+import { cleanSchedules, autoSchedule, validZone, isMeetingLink } from './schedule.js';
 import { settingsOf } from './settings.js';
 import { mailConfig, sendMail, sendLater } from './mail.js';
+import { newSecret, groupKey, otpauthUri, codeStep, newBackupCodes, twoStepKeys } from './twostep.js';
 import { securityHeaders, originGuard, passwordProblem, createThrottle, securityEvent, clientIp, isHttps } from './security.js';
 
 loadEnv();
@@ -56,7 +57,13 @@ const wrap = (fn) => (req, res, next) => {
   } catch (e) { next(e); }
 };
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
-const publicUser = ({ passwordHash, ...u }) => u;
+// what the browser sees of an account: never the password hash or the 2-step secret
+const publicUser = ({ passwordHash, mfa, mfaPending, ...u }) => ({ ...u, twoStep: !!mfa?.on, twoStepSetup: twoStepRequired(u) && !mfa?.on });
+/** 2-step verification is required for this account by Site Settings (off / admins / admins and instructors / everyone). */
+function twoStepRequired(u) {
+  const r = settingsOf(load()).twoStepRequired;
+  return r === 'everyone' || (r === 'staff' && u.role !== 'Learner') || (r === 'admins' && u.role === 'Admin');
+}
 const hash = (pw) => { const salt = crypto.randomBytes(16).toString('hex'); return salt + ':' + crypto.scryptSync(pw, salt, 64).toString('hex'); };
 const DUMMY_HASH = hash('not-a-real-password');
 function verify(pw, stored) {
@@ -79,12 +86,41 @@ const SECRET = process.env.ATLAS_SECRET || (() => {
 // The data's sessionEpoch is part of the signature: "Sign out everyone" changes it, which ends every session.
 const sign = (id, exp, pwHash) => { const ep = load().sessionEpoch; return crypto.createHmac('sha256', SECRET).update(`${id}.${exp}.${pwHash}${ep ? '.' + ep : ''}`).digest('base64url'); };
 // "Remember me" keeps the cookie for 30 days; otherwise it's a browser-session cookie that also expires after 12 hours.
+// several cookies can be set in one response (the session and a trusted device)
+function addCookie(res, c) { const had = res.getHeader('Set-Cookie'); res.setHeader('Set-Cookie', [...(Array.isArray(had) ? had : had ? [had] : []), c]); }
 function startSession(req, res, u, remember = false) {
   const S = settingsOf(load()), keep = remember && S.allowRemember;
   const exp = Date.now() + (keep ? REMEMBER_MS : (+S.sessionHours || 12) * 36e5);
-  res.setHeader('Set-Cookie', `${COOKIE}=${u.id}.${exp}.${sign(u.id, exp, u.passwordHash)}; Path=/; HttpOnly; SameSite=Lax${keep ? `; Max-Age=${REMEMBER_MS / 1000}` : ''}${isHttps(req) ? '; Secure' : ''}`);
+  addCookie(res, `${COOKIE}=${u.id}.${exp}.${sign(u.id, exp, u.passwordHash)}; Path=/; HttpOnly; SameSite=Lax${keep ? `; Max-Age=${REMEMBER_MS / 1000}` : ''}${isHttps(req) ? '; Secure' : ''}`);
 }
-const endSession = (res) => res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+const endSession = (res) => addCookie(res, `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+
+/* ---------- 2-step verification ---------- */
+const TS = twoStepKeys(SECRET);
+const TICKET_MS = 10 * 60e3, TRUST = 'atlas_trust', TRUST_MS = 30 * 864e5;
+const hmac = (text) => crypto.createHmac('sha256', SECRET).update(text).digest('base64url');
+const sameSig = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+// after the password: a short-lived ticket that says "password checked", exchanged for a session with the app code
+const makeTicket = (u, remember) => { const exp = Date.now() + TICKET_MS, r = remember ? 1 : 0; return `${u.id}.${exp}.${r}.${hmac(`ticket.${u.id}.${exp}.${r}.${u.passwordHash}`)}`; };
+function readTicket(t) {
+  const [id, exp, r, sig] = String(t || '').split('.');
+  const u = load().users.find((x) => x.id === id);
+  if (!u || !(+exp > Date.now()) || !sameSig(sig, hmac(`ticket.${id}.${exp}.${r}.${u.passwordHash}`))) return null;
+  return { u, remember: r === '1' };
+}
+// "Trust this device for 30 days": ends when the password, the 2-step setup or "Sign out everyone" changes
+const trustSig = (u, exp) => hmac(`trust.${u.id}.${exp}.${u.passwordHash}.${u.mfa?.since}.${load().sessionEpoch || ''}`);
+function trusted(req, u) {
+  const raw = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(TRUST + '='));
+  if (!raw) return false;
+  return raw.slice(TRUST.length + 1).split('~').some((v) => { const [id, exp, sig] = v.split('.'); return id === u.id && +exp > Date.now() && sameSig(sig, trustSig(u, exp)); });
+}
+function trustDevice(req, res, u) {
+  const raw = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(TRUST + '='));
+  const others = raw ? raw.slice(TRUST.length + 1).split('~').filter((v) => v && !v.startsWith(u.id + '.') && +v.split('.')[1] > Date.now()).slice(-4) : [];
+  const exp = Date.now() + TRUST_MS;
+  addCookie(res, `${TRUST}=${[...others, `${u.id}.${exp}.${trustSig(u, exp)}`].join('~')}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TRUST_MS / 1000}${isHttps(req) ? '; Secure' : ''}`);
+}
 function sessionUser(req) {
   const raw = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(COOKIE + '='));
   if (!raw) return null;
@@ -132,10 +168,45 @@ app.post('/api/login', wrap((req, res) => {
   }
   throttle.ok(email);
   if (u.status === 'Pending approval') throw new HttpError(403, 'Your account is waiting for an admin to approve it.');
-  securityEvent(d, 'Signed in', { email: u.email, ip }); save();
+  // 2-step on: the password alone isn't enough, unless this browser is a trusted device
+  if (u.mfa?.on && !trusted(req, u)) return { codeNeeded: true, ticket: makeTicket(u, req.body.remember === true), email: u.email };
+  securityEvent(d, 'Signed in', { email: u.email, ip, detail: u.mfa?.on ? '2-step: trusted device' : '' }); save();
   startSession(req, res, u, req.body.remember === true);
   return publicUser(u);
 }));
+// the second step: a code from the authenticator app, or one of the backup codes
+app.post('/api/login/2step', wrap((req, res) => {
+  const t = readTicket(req.body.ticket), ip = clientIp(req), d = load();
+  if (!t) throw new HttpError(401, 'That sign-in took too long. Enter your email and password again.');
+  const { u, remember } = t, S = settingsOf(d);
+  if (!u.mfa?.on) throw new HttpError(409, '2-step verification is no longer on for this account. Sign in again.');
+  const block = throttle.blocked(u.email.toLowerCase(), ip);
+  if (block) throw new HttpError(429, `Too many wrong codes. Try again in ${Math.max(1, Math.ceil(block.wait / 60e3))} minute${block.wait > 60e3 ? 's' : ''}.`);
+  const code = String(req.body.code || '').trim();
+  let detail = '2-step';
+  if (req.body.backup) {
+    const h = TS.backupHash(code), i = (u.mfa.backup || []).findIndex((x) => sameSig(x, h));
+    if (!code || i < 0) return wrongCode(u, ip, S, 'That backup code isn’t right, or it was already used.');
+    u.mfa.backup.splice(i, 1); detail = `2-step: backup code (${u.mfa.backup.length} left)`;
+  } else {
+    const secret = TS.open(u.mfa.secret);
+    if (!secret) throw new HttpError(409, 'This account’s 2-step setup can’t be read on this server. Ask an admin to reset your 2-step verification.');
+    const step = codeStep(secret, code);
+    if (step < 0) return wrongCode(u, ip, S, 'That code isn’t right. Enter the 6-digit code your authenticator app shows now.');
+    if (step <= (u.mfa.lastStep || 0)) return wrongCode(u, ip, S, 'That code was already used. Wait for the next one in your app.');
+    u.mfa.lastStep = step;
+  }
+  throttle.ok(u.email.toLowerCase());
+  securityEvent(d, 'Signed in', { email: u.email, ip, detail }); save();
+  startSession(req, res, u, remember);
+  if (req.body.trust === true) trustDevice(req, res, u);
+  return publicUser(u);
+}));
+function wrongCode(u, ip, S, msg) {
+  const locked = throttle.fail(u.email.toLowerCase(), ip, { lockAfter: +S.lockAfter || 5, lockMinutes: +S.lockMinutes || 15 });
+  securityEvent(load(), locked ? 'Account locked' : 'Wrong 2-step code', { email: u.email, ip, ok: false }); save();
+  throw new HttpError(locked ? 429 : 401, locked ? `Too many wrong codes. This account is locked for ${+S.lockMinutes || 15} minutes.` : msg);
+}
 // Self sign-up: the account can't sign in until an admin approves it on the Users page.
 app.post('/api/signup', wrap((req, res) => {
   const d = load(), email = String(req.body.email || '').trim(), name = String(req.body.name || '').trim(), password = String(req.body.password || ''), f = {};
@@ -170,8 +241,9 @@ app.get('/embed/courses.js', (req, res) => {
   res.sendFile(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'embed', 'courses.js'));
 });
 
-const OPEN = ['POST /login', 'POST /signup', 'POST /logout', 'GET /me', 'GET /site'];
+const OPEN = ['POST /login', 'POST /login/2step', 'POST /signup', 'POST /logout', 'GET /me', 'GET /site'];
 const PENDING_OK = ['POST /me/password'];
+const SETUP_OK = ['GET /me/2step', 'POST /me/2step/setup', 'POST /me/2step/enable']; // all an account that must set up 2-step can do first
 const ADMIN_ONLY = /^\/(users|reset|import|learning|admin)(\/|$)/;
 app.use('/api', (req, res, next) => {
   req.user = sessionUser(req);
@@ -179,6 +251,7 @@ app.use('/api', (req, res, next) => {
   if (OPEN.includes(route)) return next();
   if (!req.user) return next(new HttpError(401, 'Your session has ended. Sign in again.'));
   if (req.user.status === 'Password pending' && !PENDING_OK.includes(route)) return next(new HttpError(403, 'Set a new password first.'));
+  if (twoStepRequired(req.user) && !req.user.mfa?.on && !SETUP_OK.includes(route)) return next(new HttpError(403, 'Set up 2-step verification first.'));
   if (req.user.role === 'Learner' && !/^\/(learn|me|logout)(\/|$)/.test(req.path)) return next(new HttpError(403, 'That isn’t available to learners.'));
   if (req.user.role !== 'Admin') {
     // instructors work in /teach: they can read the catalog and edit their own courses, but not run the admin side
@@ -202,6 +275,57 @@ app.post('/api/me/password', wrap((req, res) => {
   return publicUser(u);
 }));
 
+/* ---------- 2-step verification: your own account ---------- */
+app.get('/api/me/2step', wrap((req) => {
+  const u = req.user;
+  return { on: !!u.mfa?.on, since: u.mfa?.since || '', backupLeft: (u.mfa?.backup || []).length, required: twoStepRequired(u) };
+}));
+// step 1: a new secret for the QR code (kept aside until the first code proves the app has it)
+app.post('/api/me/2step/setup', wrap((req) => {
+  const u = req.user;
+  if (u.mfa?.on) throw new HttpError(409, '2-step verification is already on. Turn it off first to move it to another phone.');
+  const secret = newSecret(), site = settingsOf(load()).siteName || 'Hazdemy';
+  u.mfaPending = { secret: TS.seal(secret), at: Date.now() }; save();
+  return { key: groupKey(secret), uri: otpauthUri(secret, u.email, site) };
+}));
+// step 2: the first code from the app turns it on, and the backup codes are shown once
+app.post('/api/me/2step/enable', wrap((req) => {
+  const u = req.user, p = u.mfaPending, secret = p && Date.now() - p.at < 30 * 60e3 ? TS.open(p.secret) : null;
+  if (!secret) throw new HttpError(409, 'The setup expired. Start again to get a new QR code.');
+  const step = codeStep(secret, req.body.code);
+  if (step < 0) throw new HttpError(422, 'Fix the highlighted fields.', { code: 'That code isn’t right. Check the app shows Hazdemy and enter the code it shows now.' });
+  const codes = newBackupCodes();
+  u.mfa = { on: true, secret: p.secret, since: new Date().toISOString(), lastStep: step, backup: codes.map(TS.backupHash) };
+  delete u.mfaPending;
+  log(`${u.name || u.email} turned on 2-step verification`); securityEvent(load(), '2-step turned on', { email: u.email, ip: clientIp(req) }); save();
+  return { codes, user: publicUser(u) };
+}));
+app.post('/api/me/2step/backup', wrap((req) => {
+  const u = req.user;
+  if (!u.mfa?.on) throw new HttpError(409, '2-step verification is off.');
+  if (!verify(String(req.body.password || ''), u.passwordHash)) throw new HttpError(422, 'Fix the highlighted fields.', { password: 'Password is incorrect.' });
+  const codes = newBackupCodes(); u.mfa.backup = codes.map(TS.backupHash);
+  securityEvent(load(), 'New 2-step backup codes', { email: u.email, ip: clientIp(req) }); save();
+  return { codes };
+}));
+app.post('/api/me/2step/disable', wrap((req) => {
+  const u = req.user;
+  if (twoStepRequired(u)) throw new HttpError(403, 'Your account must use 2-step verification (Site Settings). To move it to a new phone, ask an admin to reset it.');
+  if (!verify(String(req.body.password || ''), u.passwordHash)) throw new HttpError(422, 'Fix the highlighted fields.', { password: 'Password is incorrect.' });
+  delete u.mfa; delete u.mfaPending;
+  log(`${u.name || u.email} turned off 2-step verification`); securityEvent(load(), '2-step turned off', { email: u.email, ip: clientIp(req), ok: false }); save();
+  return publicUser(u);
+}));
+// an admin clears someone's 2-step (lost phone); they set it up again at their next sign-in if it's required
+app.post('/api/users/:id/2step/reset', wrap((req) => {
+  const d = load(), u = d.users.find((x) => x.id === req.params.id);
+  if (!u) throw new HttpError(404, 'User not found.');
+  delete u.mfa; delete u.mfaPending;
+  log(`2-step verification reset for ${u.name || u.email}`);
+  securityEvent(d, '2-step reset by admin', { email: u.email, ip: clientIp(req), ok: false, detail: `by ${req.user.email}` }); save();
+  return publicUser(u);
+}));
+
 /* ---------- Security (Site Settings) ---------- */
 app.get('/api/admin/security', wrap((req) => {
   const d = load(), admins = d.users.filter((u) => u.role === 'Admin');
@@ -211,6 +335,7 @@ app.get('/api/admin/security', wrap((req) => {
     { ok: isHttps(req), title: 'HTTPS', text: isHttps(req) ? 'Connections are encrypted.' : 'This server is on plain HTTP. Fine on your own computer; put it behind HTTPS before going online.' },
     { ok: !!process.env.ATLAS_SECRET, title: 'Session secret', text: process.env.ATLAS_SECRET ? 'Set from ATLAS_SECRET.' : 'Kept in server/data/session.key. Set ATLAS_SECRET on the server you host it on.' },
     { ok: !defaultPw, title: 'Default admin password', text: defaultPw ? 'An admin still uses the default password. Change it now.' : 'No admin uses the default password.' },
+    { ok: admins.every((u) => u.mfa?.on), title: '2-step verification', text: `${admins.filter((u) => u.mfa?.on).length} of ${admins.length} admin${admins.length === 1 ? '' : 's'} use an authenticator app. ${{ off: 'Not required for anyone.', admins: 'Required for admins.', staff: 'Required for admins and instructors.', everyone: 'Required for everyone.' }[settingsOf(d).twoStepRequired] || ''}` },
     { ok: admins.length <= 3, title: 'Admin accounts', text: `${admins.length} admin account${admins.length === 1 ? '' : 's'}. Keep admins to the people who need it.` },
     { ok: true, title: 'Sign-in protection', text: `Accounts lock for ${settingsOf(d).lockMinutes} minutes after ${settingsOf(d).lockAfter} wrong passwords; one network is limited to 30 wrong attempts per 15 minutes.` },
     { ok: true, title: 'Browser protection', text: 'Security headers, Content-Security-Policy and a same-site check on every change are on.' },
@@ -250,6 +375,16 @@ function cleanCourse(body) {
   const c = pick(body, COURSE_FIELDS);
   for (const k of ['name', 'code']) if (k in c) c[k] = String(c[k]).trim();
   for (const k of ['duration', 'hours', 'maxStudents', 'price']) if (k in c && c[k] !== '' && c[k] != null) c[k] = Number(c[k]);
+  if ('meetingLink' in c) {
+    c.meetingLink = String(c.meetingLink || '').trim().slice(0, 500);
+    if (c.meetingLink && !isMeetingLink(c.meetingLink)) throw new HttpError(422, 'Fix the highlighted fields.', { meetingLink: 'Paste the full meeting link, starting with https://' });
+  }
+  // price: Free, a price above 0, or blank for "price on request"
+  if ('pricing' in c) c.pricing = String(c.pricing || '').trim().toLowerCase() === 'free' ? 'free' : '';
+  if ('price' in c && c.price !== '' && c.price != null) {
+    if (!Number.isFinite(c.price) || c.price < 0) throw new HttpError(422, 'Fix the highlighted fields.', { price: 'Enter a price of 0 or more, or leave it blank.' });
+    c.price = c.price > 0 ? Math.round(c.price * 100) / 100 : '';
+  }
   for (const k of ['topics', 'objectives']) if (isHtml(c[k])) c[k] = sanitizeHtml(c[k]); // rich text from the editor
   if ('instructors' in c) c.instructors = Array.isArray(c.instructors) ? c.instructors.map(String) : splitList(c.instructors);
   if ('lessons' in c) c.lessons = (c.lessons || []).map((l) => ({ id: l.id || uid('l'), day: String(l.day || '').trim(), title: String(l.title || '').trim(), mins: l.mins === '' || l.mins == null ? '' : Number(l.mins), video: l.video || '', attachment: l.attachment || '', article: l.article || '', qa: cleanQa(l.qa) })).filter((l) => l.title);
@@ -574,7 +709,7 @@ app.post('/api/courses', wrap((req, res) => {
   if (!String(c.code || '').trim()) c.code = nextCode(load(), c.platform); // no code typed: the next one in the series
   const inst = instructorOf(req.user);
   if (req.user.role !== 'Admin' && !inst) throw new HttpError(403, 'Your account isn’t linked to an instructor profile yet.');
-  if (inst) { c.instructors = [inst.name]; if (!req.body.status) c.status = 'Draft'; } // an instructor's new course is theirs alone; admins add others
+  if (inst) { c.instructors = [inst.name]; if (!req.body.status) c.status = 'Draft'; c.price = ''; c.pricing = ''; } // the learner price is set by admins // an instructor's new course is theirs alone; admins add others
   validateCourse(c);
   c.id = uid('c'); c.updated = new Date().toISOString();
   // a Word outline read into the new-course form: keep its file with the course
@@ -615,6 +750,7 @@ app.put('/api/courses/:id', wrap((req) => {
   assertOwnCourse(req.user, d.courses[i]);
   const inst = instructorOf(req.user);
   let changes = cleanCourse(req.body);
+  if (req.user.role !== 'Admin') { delete changes.price; delete changes.pricing; } // the learner price is set by admins
   // only a Course Author changes the content; an instructor who teaches it (but doesn't author it) only manages batches
   if (inst && !isAuthor(inst, d.courses[i])) {
     if (!('schedules' in changes)) throw new HttpError(403, 'Only this course’s authors can change its content. Create a custom version to adapt it.');
@@ -1146,7 +1282,7 @@ app.post('/api/import/:kind', upload.single('file'), wrap((req) => {
   if (pickCols) {
     const keep = new Set([...pickCols.map(String), ...(kind === 'courses' ? ['code', 'name'] : ['name', 'email'])]);
     const blank = kind === 'courses' ? blankCourse() : { platforms: [] };
-    for (const r of result.good) for (const k of result.columns) if (!keep.has(k)) { if (k.startsWith('cf:')) delete r.extra?.[k.slice(3)]; else r[k] = blank[k] ?? ''; }
+    for (const r of result.good) for (const k of result.columns) if (!keep.has(k)) { if (k.startsWith('cf:')) delete r.extra?.[k.slice(3)]; else { r[k] = blank[k] ?? ''; if (k === 'price') r.pricing = ''; } }
   }
   // rows already in Hazdemy: only the columns chosen on the import page are written (in the rows chosen there); nothing else changes
   const updateCols = new Set((list(req.body.updateCols) || []).map(String)), updateRows = list(req.body.updateRows);
@@ -1159,6 +1295,7 @@ app.post('/api/import/:kind', upload.single('file'), wrap((req) => {
     for (const k of cols) {
       if (k.startsWith('cf:')) target.extra = { ...(target.extra || {}), [k.slice(3)]: c.rec.extra?.[k.slice(3)] ?? '' };
       else target[k] = c.rec[k];
+      if (k === 'price') target.pricing = c.rec.pricing || ''; // the Price column also says Free
     }
     updatedRecords++;
   }

@@ -6,6 +6,7 @@ export const DEFAULT_SETTINGS = {
   currency: '', // empty: use PAYMENT_CURRENCY from server/.env
   learnerSignup: true, instructorSignup: true,
   sessionHours: 12, allowRemember: true, lockAfter: 5, lockMinutes: 15,
+  twoStepRequired: 'admins', // who must use 2-step verification: off | admins | staff (admins + instructors) | everyone
   learnerStatuses: ['Available', 'Published'], // course statuses learners can see in Explore and enroll in
   emailOn: false // nothing is emailed to anyone until an admin turns this on (the test email still works)
 };

@@ -6,7 +6,7 @@ import { api } from '../../api.js';
 import { useToast } from '../../lib/store.jsx';
 import { useAdminData, useTable, Loading, ErrorNote, Stats, Tag, Progress, AssignDialog, SearchBox, num, fmtDay } from '../lib.jsx';
 
-const SOURCES = { purchase: 'Purchased', assigned: 'Assigned', batch: 'Batch', sample: 'Sample' };
+const SOURCES = { purchase: 'Purchased', free: 'Free', assigned: 'Assigned', batch: 'Batch', sample: 'Sample' };
 
 export default function Enrollments() {
   const toast = useToast();
