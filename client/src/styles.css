@@ -2972,7 +2972,7 @@ a.pd-sf:hover{filter:brightness(.97);text-decoration:underline!important}
 .cd-drop .btn{margin-left:auto}
 
 /* people */
-.cd-ppl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.cd-ppl{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 .cd .pbox{position:relative;border:1px solid var(--line);border-radius:11px;padding:12px;background:var(--surface);display:flex;flex-direction:column;gap:8px;min-width:0}
 .cd .pbox .pt{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
 .cd .pbox .pt i{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;background:color-mix(in srgb,var(--pc) 12%,var(--surface));color:var(--pc);flex:none}
@@ -2981,7 +2981,7 @@ a.pd-sf:hover{filter:brightness(.97);text-decoration:underline!important}
 .cd .pbox .pick-head .note{font-size:11.5px}
 .cd .pbox .pick-in{height:36px;border-radius:9px}
 .cd .pbox .pick-pop{top:42px;min-width:min(520px,80vw)}
-.cd .cd-ppl .pbox:last-child .pick-pop{left:auto;right:0}
+.cd .cd-ppl .pbox:last-child .pick-pop{left:0;right:auto}
 .cd .pbox .assigned{gap:6px}
 .cd-lock{display:flex;align-items:center;gap:6px;margin:0;font-size:11.5px;color:var(--muted)}
 
