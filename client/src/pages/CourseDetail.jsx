@@ -19,6 +19,8 @@ import { api } from '../api.js';
 import { STATUSES, OUTLINE, SKILLS, LABLOC, IPOWN, CODE_PLATFORMS, splitList, isURL, fmtDur, fmtMins } from '../lib/constants.js';
 import { Sec, Seg, Stepper, OutlineSteps, CodeTags, StatusSelect, PlatformCards, DateField, CostLine, PriceBox, OutlineDrop, PreviewCard, Completeness, useActiveSection, jumpTo, filled, STATUS_COLOR } from '../components/CourseFormParts.jsx';
 
+// lower-case text that may be missing (instructors imported without an email, for example)
+const low = (v) => String(v ?? '').toLowerCase();
 const SECTIONS = [
   { t: 'Core Identification & Hierarchy', i: 'layers', g: 'g3', f: [{ k: 'name', l: 'Course name', req: 1, w: 'w2' }, { k: 'status', l: 'Status', type: 'select', o: STATUSES, req: 1 }, { k: 'code', l: 'Course code', req: 1 }, { k: 'ibmCode', l: 'IBM course codes', ph: 'e.g. 6X101G, W701G' }, { k: 'pmt', l: 'On IBM PMT', ph: 'e.g. Yes / No / Planned' }, { k: 'vendor', l: 'Vendor' }, { k: 'platform', l: 'Platform' }, { k: 'portfolio', l: 'Portfolio' }, { k: 'product', l: 'Product' }, { k: 'customFor', l: 'Custom version for (client)', ph: 'Leave empty for a standard course' }] },
   { t: 'Assigned Instructors & Faculty', i: 'people', picker: true },
@@ -62,9 +64,9 @@ function CourseAuthors({ course, create }) {
   }, []);
   const authors = course?.authors || [];
   const s = q.trim().toLowerCase();
-  const byName = (n) => instructors.find((i) => i.name.toLowerCase() === n.toLowerCase());
-  const options = instructors.filter((i) => !authors.some((n) => n.toLowerCase() === i.name.toLowerCase())
-    && (!s || `${i.name} ${i.email} ${i.skills} ${i.product}`.toLowerCase().includes(s))).slice(0, 40);
+  const byName = (n) => instructors.find((i) => low(i.name) === low(n));
+  const options = instructors.filter((i) => !authors.some((n) => low(n) === low(i.name))
+    && (!s || low(`${i.name || ''} ${i.email || ''} ${i.skills || ''} ${i.product || ''}`).includes(s))).slice(0, 40);
   const send = async (list, keepText, msg) => {
     setBusy(true);
     try { await api.put(`/api/courses/${course.id}/authors`, { authors: list, keepText }); await reload(['courses', 'instructors', 'activity']); toast(msg); }
@@ -126,9 +128,9 @@ function CourseIpOwners({ course, create }) {
   }, []);
   const owners = course?.ipOwners || [];
   const s = q.trim().toLowerCase();
-  const byName = (n) => instructors.find((i) => i.name.toLowerCase() === n.toLowerCase());
-  const options = instructors.filter((i) => !owners.some((n) => n.toLowerCase() === i.name.toLowerCase())
-    && (!s || `${i.name} ${i.email} ${i.skills} ${i.product}`.toLowerCase().includes(s))).slice(0, 40);
+  const byName = (n) => instructors.find((i) => low(i.name) === low(n));
+  const options = instructors.filter((i) => !owners.some((n) => low(n) === low(i.name))
+    && (!s || low(`${i.name || ''} ${i.email || ''} ${i.skills || ''} ${i.product || ''}`).includes(s))).slice(0, 40);
   const send = async (list, msg) => {
     setBusy(true);
     try { await api.put(`/api/courses/${course.id}/ip-owners`, { owners: list }); await reload(['courses', 'instructors', 'activity']); toast(msg); }
@@ -183,12 +185,12 @@ function InstructorPicker({ value, onChange }) {
     const s = q.trim().toLowerCase();
     return instructors.filter((i) => {
       if (!s) return true;
-      const name = i.name.toLowerCase(), skill = `${i.skills} ${i.canTeach} ${i.qualified || ''}`.toLowerCase(), prod = `${i.product} ${(i.platforms || []).join(' ')}`.toLowerCase();
-      return mode === 'name' ? name.includes(s) : mode === 'skill' ? skill.includes(s) : mode === 'product' ? prod.includes(s) : name.includes(s) || skill.includes(s) || prod.includes(s) || i.email.toLowerCase().includes(s);
+      const name = low(i.name), skill = low(`${i.skills || ''} ${i.canTeach || ''} ${i.qualified || ''}`), prod = low(`${i.product || ''} ${(i.platforms || []).join(' ')}`);
+      return mode === 'name' ? name.includes(s) : mode === 'skill' ? skill.includes(s) : mode === 'product' ? prod.includes(s) : name.includes(s) || skill.includes(s) || prod.includes(s) || low(i.email).includes(s);
     });
   }, [instructors, q, mode]);
   const toggle = (n) => onChange(value.includes(n) ? value.filter((x) => x !== n) : [...value, n]);
-  const known = (n) => instructors.find((i) => i.name.toLowerCase() === n.toLowerCase());
+  const known = (n) => instructors.find((i) => low(i.name) === low(n));
   return (
     <>
       <div className="assigned">
