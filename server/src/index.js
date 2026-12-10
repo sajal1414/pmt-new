@@ -464,8 +464,8 @@ const taken = (d, code) => d.courses.some((x) => String(x.code).trim().toLowerCa
 const CODE_CATEGORIES = [
   ['DA', 'Data & AI', ['data & ai', 'data and ai', 'data', 'ai', 'data ai']],
   ['SU', 'Sustainability', ['sustainability']],
-  ['SE', 'Security', ['security']],
-  ['AU', 'Automation', ['automation']],
+  ['SC', 'Security', ['security']],
+  ['AT', 'Automation', ['automation']],
   ['IT', 'IT Infrastructure', ['it infrastructure', 'infrastructure', 'it']]
 ];
 const codeCategory = (platform) => {

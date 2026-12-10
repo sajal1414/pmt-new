@@ -32,4 +32,4 @@ export const ago = (t) => { const s = (Date.now() - t) / 1000; if (s < 60) retur
 export const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 
 /** Platforms a new course is created under, with the code series each one gets (HAZ-DA-0001…; see nextCode on the server). */
-export const CODE_PLATFORMS = [['Data & AI', 'DA'], ['Sustainability', 'SU'], ['Security', 'SE'], ['Automation', 'AU'], ['IT Infrastructure', 'IT'], ['Other', 'OT']];
+export const CODE_PLATFORMS = [['Data & AI', 'DA'], ['Sustainability', 'SU'], ['Security', 'SC'], ['Automation', 'AT'], ['IT Infrastructure', 'IT'], ['Other', 'OT']];
