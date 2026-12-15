@@ -52,12 +52,14 @@ import ANotifications from './admin/pages/Notifications.jsx';
 import ASettings from './admin/pages/Settings.jsx';
 import AHelp from './admin/pages/Help.jsx';
 import AWebsiteApi from './admin/pages/WebsiteApi.jsx';
+import ManageLayout from './manage/ManageLayout.jsx';
+import { TeamDashboard, Learners as MLearners, LearnerPage as MLearner, Classes as MClasses, Enrol as MEnrol } from './manage/pages.jsx';
 
 function AdminOnly({ children }) {
   return useAuth().user?.role === 'Admin' ? children : <div className="empty"><b>Only admins can open this page</b><a className="btn sm" href="/">Go home</a></div>;
 }
-/** Each role has its own area: admins `/`, instructors `/teach`, learners `/learn`. */
-const HOME = { Admin: '/', Instructor: '/teach', Learner: '/learn' };
+/** Each role has its own area: admins `/`, instructors `/teach`, managers `/manage`, learners `/learn`. */
+const HOME = { Admin: '/', Instructor: '/teach', Manager: '/manage', Learner: '/learn' };
 function Area({ allow, children }) {
   const role = useAuth().user?.role;
   return allow.includes(role) ? children : <Navigate to={HOME[role] || '/login'} replace />;
@@ -98,6 +100,19 @@ const router = createBrowserRouter([
       { path: 'brand', element: <TBrand /> },
       { path: 'profile', element: <TProfile /> },
       { path: '*', element: <div className="empty"><b>Page not found</b><a className="btn sm" href="/teach">Go to dashboard</a></div> }
+    ]
+  },
+  {
+    // managers: the learners an admin put on their team
+    path: '/manage',
+    element: <RequireAuth><Area allow={['Manager']}><ManageLayout /></Area></RequireAuth>,
+    children: [
+      { index: true, element: <TeamDashboard /> },
+      { path: 'learners', element: <MLearners /> },
+      { path: 'learners/:id', element: <MLearner /> },
+      { path: 'classes', element: <MClasses /> },
+      { path: 'enrol', element: <MEnrol /> },
+      { path: '*', element: <div className="empty"><b>Page not found</b><a className="btn sm" href="/manage">Go to dashboard</a></div> }
     ]
   },
   {

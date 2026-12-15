@@ -11,7 +11,7 @@ export const SKILLS = ['Foundational', 'Intermediate', 'Advanced'];
 export const LABLOC = ['ITZ', 'Hazdemy', 'Instructor owned', 'N/A'];
 export const IPOWN = ['Hazdemy', 'SubK'];
 export const TRAVEL = ['Can Travel', 'Virtual Only', 'In Person Only', 'Both'];
-export const ROLES = ['Admin', 'Instructor', 'Learner'];
+export const ROLES = ['Admin', 'Instructor', 'Manager', 'Learner'];
 
 export const COURSE_FIELDS = ['code', 'ibmCode', 'pmt', 'name', 'status', 'vendor', 'platform', 'portfolio', 'product', 'instructors', 'delivery', 'duration', 'hours', 'outlineStatus', 'outline', 'description', 'objectives', 'topics', 'skill', 'maxStudents', 'prereqs', 'persona', 'labConfig', 'deliveryNotes', 'labLocation', 'ipOwner', 'author', 'planned', 'release', 'retire', 'ibmRetire', 'dailyRate', 'materialsCost', 'labCost', 'price', 'pricing', 'meetingLink', 'learningPath', 'badge', 'certification', 'recordSource', 'notes', 'lessons', 'schedules', 'customFor', 'baseCourse', 'extra', 'created'];
 export const INSTRUCTOR_FIELDS = ['name', 'email', 'phone', 'location', 'travel', 'vendor', 'platforms', 'portfolio', 'product', 'skills', 'canTeach', 'qualified', 'ipOwned', 'languages', 'rating', 'comments', 'extra'];

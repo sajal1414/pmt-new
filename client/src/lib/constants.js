@@ -10,7 +10,7 @@ export const SKILLS = ['Foundational', 'Intermediate', 'Advanced'];
 export const LABLOC = ['ITZ', 'Hazdemy', 'Instructor owned', 'N/A'];
 export const IPOWN = ['Hazdemy', 'SubK'];
 export const TRAVEL = ['Can Travel', 'Virtual Only', 'In Person Only', 'Both'];
-export const ROLES = ['Admin', 'Instructor', 'Learner'];
+export const ROLES = ['Admin', 'Instructor', 'Manager', 'Learner'];
 
 export const groupOf = (s) => GROUPS.find((g) => g.statuses.includes(s)) || GROUPS[2];
 

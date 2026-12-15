@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { generateSample, clearSample, ensureLearning, teachingCourses, isoDay, isAuthor, authorsOf, listsCourse, textIs, listsQualified } from './learning.js';
 import { mountTeach, signatureProblem } from './teach.js';
 import { mountLearn, ensureStudent, handleStripeWebhook } from './learn.js';
+import { mountManage, mountManageAdmin } from './manage.js';
 import { mountBrand } from './brand.js';
 import { mountAdmin } from './admin.js';
 import { mountMeet } from './meet.js';
@@ -254,6 +255,8 @@ app.use('/api', (req, res, next) => {
   if (req.user.status === 'Password pending' && !PENDING_OK.includes(route)) return next(new HttpError(403, 'Set a new password first.'));
   if (twoStepRequired(req.user) && !req.user.mfa?.on && !SETUP_OK.includes(route)) return next(new HttpError(403, 'Set up 2-step verification first.'));
   if (req.user.role === 'Learner' && !/^\/(learn|me|logout|meet)(\/|$)/.test(req.path)) return next(new HttpError(403, 'That isn’t available to learners.'));
+  // managers only see their own team (/api/manage)
+  if (req.user.role === 'Manager' && !/^\/(manage|me|logout)(\/|$)/.test(req.path)) return next(new HttpError(403, 'That isn’t available to managers.'));
   if (req.user.role !== 'Admin') {
     // instructors work in /teach: they can read the catalog and edit their own courses, but not run the admin side
     const adminWrite = (/^\/instructors(\/|$)/.test(req.path) && req.method !== 'GET') || (/^\/courses\/[^/]+$/.test(req.path) && req.method === 'DELETE');
@@ -1141,7 +1144,9 @@ app.post('/api/users', wrap((req, res) => {
   if (!password) f.password = 'Temporary password is required.'; else if (passwordProblem(password, email)) f.password = passwordProblem(password, email);
   if (Object.keys(f).length) throw new HttpError(422, 'Fix the highlighted fields.', f);
   const inst = d.instructors.find((i) => i.email.toLowerCase() === email.toLowerCase());
-  const u = { id: uid('u'), email, name: name || inst?.name || '', role: 'Instructor', status: 'Password pending', instructorId: inst?.id || '', passwordHash: hash(password) };
+  const role = ROLES.includes(req.body.role) ? req.body.role : 'Instructor'; // a new account is an instructor unless the admin picks another role
+  const u = { id: uid('u'), email, name: name || inst?.name || '', role, status: 'Password pending', instructorId: role === 'Instructor' ? inst?.id || '' : '', passwordHash: hash(password) };
+  if (role === 'Learner') u.studentId = ensureStudent(d, { email, name: u.name }, uid).id;
   d.users.unshift(u); log(`User ${email} created`); securityEvent(d, 'Account created', { email, ip: clientIp(req), detail: `by ${req.user.email}` }); save();
   res.status(201); return publicUser(u);
 }));
@@ -1151,7 +1156,7 @@ app.put('/api/users/:id', wrap((req) => {
   const email = String(req.body.email ?? u.email).trim(), role = req.body.role ?? u.role, instructorId = role === 'Instructor' ? String(req.body.instructorId ?? u.instructorId ?? '') : '';
   if (!EMAIL.test(email)) f.email = 'Enter an email like name@company.com.';
   else if (d.users.some((x) => x.id !== u.id && x.email.toLowerCase() === email.toLowerCase())) f.email = 'This email is already registered.';
-  if (!ROLES.includes(role)) f.role = 'Choose Admin, Instructor or Learner.';
+  if (!ROLES.includes(role)) f.role = 'Choose Admin, Instructor, Manager or Learner.';
   if (role === 'Instructor' && !instructorId) f.instructorId = 'Choose the instructor profile this user signs in as.';
   if (u.role === 'Admin' && role !== 'Admin' && d.users.filter((x) => x.role === 'Admin').length < 2) f.role = 'Keep at least one admin. Give another user the Admin role first.';
   const password = String(req.body.password || ''); // optional: admin sets a new temporary password
@@ -1161,6 +1166,7 @@ app.put('/api/users/:id', wrap((req) => {
   if (password) securityEvent(d, 'Temporary password set', { email: u.email, ip: clientIp(req), detail: `by ${req.user.email}` });
   Object.assign(u, { email, name: String(req.body.name ?? u.name).trim(), role, instructorId });
   if (role === 'Learner') u.studentId = ensureStudent(d, { email, name: u.name }, uid).id;
+  if (u.role !== 'Manager') for (const s of d.students || []) if (s.managerId === u.id) delete s.managerId; // no longer a manager: no team
   if (password) Object.assign(u, { passwordHash: hash(password), status: u.status === 'Pending approval' ? u.status : 'Password pending' });
   log(`User ${u.name || u.email} updated`); save();
   return publicUser(u);
@@ -1176,7 +1182,9 @@ app.delete('/api/users/:id', wrap((req, res) => {
   const d = load(), i = d.users.findIndex((x) => x.id === req.params.id);
   if (i < 0) throw new HttpError(404, 'User not found.');
   if (d.users[i].role === 'Admin' && d.users.filter((x) => x.role === 'Admin').length < 2) throw new HttpError(409, 'You can’t delete the last admin.');
-  const [u] = d.users.splice(i, 1); log(`User ${u.name || u.email} deleted`); save();
+  const [u] = d.users.splice(i, 1);
+  for (const s of d.students || []) if (s.managerId === u.id) delete s.managerId;
+  log(`User ${u.name || u.email} deleted`); save();
   res.status(204).end();
 }));
 
@@ -1480,6 +1488,8 @@ mountTeach(app, { wrap, HttpError, load, save, uid, log, dataDir: path.dirname(D
 mountBrand(app, { wrap, HttpError, load, save, uid, log, dataDir: path.dirname(DATA_FILE) });
 mountLearn(app, { wrap, HttpError, load, save, uid, log });
 mountMeet(app, { wrap, HttpError, load });
+mountManage(app, { wrap, HttpError, load, save, log, uid });
+mountManageAdmin(app, { wrap, HttpError, load, save, log });
 mountApiAdmin(app, { wrap, HttpError, load, save, uid, log });
 mountAdmin(app, { wrap, HttpError, load, save, uid, log, backup, dataFile: DATA_FILE, reset, afterReset: () => { ensureAdminLogin(); ensureLearningSetup(); } });
 
