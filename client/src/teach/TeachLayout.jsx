@@ -72,8 +72,8 @@ export default function TeachLayout() {
     <div className={`tapp${drawer ? ' open' : ''}${collapsed ? ' collapsed' : ''}`}>
       <aside className="t-side" aria-label="Instructor navigation">
         <Link to={link('/teach')} className="t-brand">
-          <span className="logo logo-img" aria-hidden="true"><img src="/brand/hazdemy-icon.png" alt="" /></span>
-          <span><img className="brand-img" src="/brand/hazdemy-logo-white.png" alt="Hazdemy Learning Services" /><small>Instructor</small></span>
+          <span className="logo logo-img" aria-hidden="true"><img src="/brand/hazdemy-icon.svg" alt="" /></span>
+          <span><img className="brand-img" src="/brand/hazdemy-logo-white.svg" alt="Hazdemy Learning Services" /><small>Instructor</small></span>
         </Link>
         <nav className="t-nav">
           {NAV.map(([to, icon, label]) => (

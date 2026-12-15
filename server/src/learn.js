@@ -1,7 +1,7 @@
 // Learner area API (/api/learn/*). A learner is a user with role "Learner" linked to a student record
 // (user.studentId); admins can look at any student with ?as=<studentId>.
 import { isoDay, certNumber, certSigners } from './learning.js';
-import { priceKind } from './constants.js';
+import { priceKind, categoryName, CATEGORY_ORDER } from './constants.js';
 import { certificatePdf } from './pdf.js';
 import { createCheckout, getCheckout, verifyWebhook, toMinor } from './payments.js';
 import { isHttps } from './security.js';
@@ -157,9 +157,28 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
       stats: { enrolled: list.length, assigned: list.filter((e) => e.source === 'assigned').length, progress: list.length ? Math.round(list.reduce((a, e) => a + e.progress, 0) / list.length) : 0, hours: learnHours(d, list), certificates: done.filter((e) => (d.reviews || []).some((v) => v.studentId === s.id && v.courseId === e.course.id)).length, streak: streak(s) },
       deadlines: active.filter((e) => e.deadline).sort((a, b) => a.deadline.localeCompare(b.deadline)).slice(0, 4).map((e) => ({ id: e.id, courseId: e.course.id, name: e.course.name, deadline: e.deadline })),
       recommendations: recommend(d, s, R, 4, new Set(list.map((e) => e.course.id))),
-      categories: categories(d, R).slice(0, 5), goals: s.goals
+      categories: categories(d, R).slice(0, 5), shelf: shelf(d, s, R, list), goals: s.goals
     };
   }));
+  /** The dashboard bookshelf: one book per category, with its levels, its best courses and how far the learner is in it. */
+  /** The dashboard bookshelf: one book per course category (Data & AI, Sustainability, … Other, as in course codes),
+      with its levels, its best courses and how far the learner is in it. Only categories with courses to join. */
+  const shelf = (d, s, R, list) => {
+    const all = published(d), ids = new Set(all.map((c) => c.id));
+    const main = all.filter((c) => !(c.baseCourse && ids.has(c.baseCourse)));
+    return CATEGORY_ORDER.map((name) => {
+      const cards = main.filter((c) => categoryName(c.platform) === name).map((c) => card(d, c, R, s));
+      const levels = { Beginner: 0, Intermediate: 0, Advanced: 0 };
+      for (const k of cards) levels[k.level] = (levels[k.level] || 0) + 1;
+      const own = list.filter((e) => categoryName(e.course.platform) === name);
+      // every course of the category for the book's course list: yours first, then the best rated and most taken
+      const mineIds = new Map(own.map((e) => [e.course.id, e]));
+      const courses = [...cards].sort((a, b) => Number(mineIds.has(b.id)) - Number(mineIds.has(a.id)) || (b.rating || 0) - (a.rating || 0) || b.learners - a.learners || a.name.localeCompare(b.name))
+        .map((k) => ({ id: k.id, code: k.code, name: k.name, about: k.description.slice(0, 140), level: k.level, hours: k.hours, lessons: k.lessons, free: k.free, rating: k.rating,
+          wishlisted: k.wishlisted, enrolled: mineIds.has(k.id), completed: !!mineIds.get(k.id)?.completed, progress: mineIds.get(k.id)?.progress || 0 }));
+      return { name, count: cards.length, levels, courses, enrolled: own.length, completed: own.filter((e) => e.completed).length, hours: cards.reduce((a, k) => a + (k.hours || 0), 0) };
+    }).filter((b) => b.count);
+  };
 
   /* ---------- catalog + course page ---------- */
   app.get('/api/learn/catalog', wrap((req) => {

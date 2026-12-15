@@ -164,7 +164,7 @@ export default function Login() {
 
       <main className="hz-side">
         <div className={`hz-box${setup2 && !challenge ? ' wide' : ''}`}>
-          <div className="hz-logo"><img className="brand-img on-light" src="/brand/hazdemy-logo.png" alt="Hazdemy Learning Services" /><img className="brand-img on-dark" src="/brand/hazdemy-logo-white.png" alt="" aria-hidden="true" /></div>
+          <div className="hz-logo"><img className="brand-img on-light" src="/brand/hazdemy-logo.svg" alt="Hazdemy Learning Services" /><img className="brand-img on-dark" src="/brand/hazdemy-logo-white.svg" alt="" aria-hidden="true" /></div>
           {challenge && !user ? (
             <form className="login-form" noValidate onSubmit={sendCode}>
               <button className="hz-back" type="button" onClick={() => { setChallenge(null); setMsg(''); }}><Icon name="left" small />Back to sign in</button>

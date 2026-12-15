@@ -1,6 +1,6 @@
 // Reads Excel (.xlsx/.xls) or CSV files and turns them into ATLAS courses, lessons or instructors.
 import * as XLSX from 'xlsx';
-import { STATUSES, OUTLINE, SKILLS, LABLOC, IPOWN, TRAVEL, EMAIL, blankCourse, splitList, today, customKey, customFieldsOf, cleanOwned } from './constants.js';
+import { STATUSES, currentStatus, OLD_STATUSES as OLD, OUTLINE, SKILLS, LABLOC, IPOWN, TRAVEL, EMAIL, blankCourse, splitList, today, customKey, customFieldsOf, cleanOwned } from './constants.js';
 
 const COURSE_ALIAS = {
   'course code': 'code', code: 'code', 'ibm course codes': 'ibmCode', 'ibm course code': 'ibmCode', 'ibm code': 'ibmCode', 'course name': 'name', title: 'name', 'on ibm pmt': 'pmt',
@@ -231,7 +231,7 @@ export function analyse(kind, sheets, db, { replace = false, sheet = null, filen
         if (!st) noStatus++;
         o = blankCourse({
           ...o, ibmCode: str(raw.ibmCode), pmt: str(raw.pmt), vendor: str(raw.vendor), platform: str(raw.platform), portfolio: str(raw.portfolio), product: str(raw.product),
-          status: st ? STATUSES.find((x) => x.toLowerCase() === st.toLowerCase()) || titleCase(st) : 'Pipeline', instructors: splitList(str(raw.instructors)), delivery: str(raw.delivery) || 'ILT',
+          status: st ? currentStatus(STATUSES.find((x) => x.toLowerCase() === st.toLowerCase()) || Object.keys(OLD).find((x) => x.toLowerCase() === st.toLowerCase()) || titleCase(st)) : 'Pipeline', instructors: splitList(str(raw.instructors)), delivery: str(raw.delivery) || 'ILT',
           duration: num(raw.duration), hours: num(raw.hours), outlineStatus: pickOpt(str(raw.outlineStatus), OUTLINE), outline: str(raw.outline), description: str(raw.description),
           skill: pickOpt(str(raw.skill), SKILLS), maxStudents: num(raw.maxStudents), prereqs: str(raw.prereqs), objectives: str(raw.objectives), topics: str(raw.topics), persona: str(raw.persona), labConfig: str(raw.labConfig), deliveryNotes: str(raw.deliveryNotes),
           labLocation: pickOpt(rebrand(str(raw.labLocation)), LABLOC), ipOwner: pickOpt(rebrand(str(raw.ipOwner)), IPOWN), author: str(raw.author), planned: iso(raw.planned), release: iso(raw.release), retire: iso(raw.retire),

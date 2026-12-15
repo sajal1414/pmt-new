@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { loadEnv } from './env.js';
 import { init, load, save, reset, uid, log, backup, storage, DATA_FILE } from './db.js';
-import { STATUSES, ROLES, EMAIL, phoneOk, PHONE_MSG, COURSE_FIELDS, INSTRUCTOR_FIELDS, blankCourse, splitList, customKey, customFieldsOf, cleanExtra, namesLookAlike, cleanOwned } from './constants.js';
+import { STATUSES, ROLES, EMAIL, phoneOk, PHONE_MSG, COURSE_FIELDS, INSTRUCTOR_FIELDS, blankCourse, splitList, customKey, customFieldsOf, cleanExtra, namesLookAlike, cleanOwned, codeCategory, OLD_STATUSES } from './constants.js';
 import { readWorkbook, analyse, sampleWorkbook } from './importer.js';
 import { readDocument, parseOutline, matchCourse, outlineToCourse, lessonsFromTopicsText } from './outline.js';
 import { isHtml, sanitizeHtml } from './richtext.js';
@@ -20,6 +20,7 @@ import { mountTeach, signatureProblem } from './teach.js';
 import { mountLearn, ensureStudent, handleStripeWebhook } from './learn.js';
 import { mountBrand } from './brand.js';
 import { mountAdmin } from './admin.js';
+import { mountMeet } from './meet.js';
 import { sampleMode } from './seed.js';
 import { mountPublicApi, mountApiAdmin } from './public-api.js';
 import { cleanSchedules, autoSchedule, validZone, isMeetingLink } from './schedule.js';
@@ -252,7 +253,7 @@ app.use('/api', (req, res, next) => {
   if (!req.user) return next(new HttpError(401, 'Your session has ended. Sign in again.'));
   if (req.user.status === 'Password pending' && !PENDING_OK.includes(route)) return next(new HttpError(403, 'Set a new password first.'));
   if (twoStepRequired(req.user) && !req.user.mfa?.on && !SETUP_OK.includes(route)) return next(new HttpError(403, 'Set up 2-step verification first.'));
-  if (req.user.role === 'Learner' && !/^\/(learn|me|logout)(\/|$)/.test(req.path)) return next(new HttpError(403, 'That isn’t available to learners.'));
+  if (req.user.role === 'Learner' && !/^\/(learn|me|logout|meet)(\/|$)/.test(req.path)) return next(new HttpError(403, 'That isn’t available to learners.'));
   if (req.user.role !== 'Admin') {
     // instructors work in /teach: they can read the catalog and edit their own courses, but not run the admin side
     const adminWrite = (/^\/instructors(\/|$)/.test(req.path) && req.method !== 'GET') || (/^\/courses\/[^/]+$/.test(req.path) && req.method === 'DELETE');
@@ -459,19 +460,6 @@ app.get('/api/courses', wrap((req) => visibleCourses(req.user)));
 // course codes made when none is typed: the next number in the series the platform's courses use (HAZ-DA-0051),
 // and for a client version the original's code plus 3 letters of the client (HAZ-AT-008-MAC)
 const taken = (d, code) => d.courses.some((x) => String(x.code).trim().toLowerCase() === code.toLowerCase());
-/* Course codes: HAZ-<category>-<number>, four digits, one series per category (HAZ-DA-0001, HAZ-SU-0001, …).
-   A course's platform decides its category; any platform not listed here is Other (OT). */
-const CODE_CATEGORIES = [
-  ['DA', 'Data & AI', ['data & ai', 'data and ai', 'data', 'ai', 'data ai']],
-  ['SU', 'Sustainability', ['sustainability']],
-  ['SC', 'Security', ['security']],
-  ['AT', 'Automation', ['automation']],
-  ['IT', 'IT Infrastructure', ['it infrastructure', 'infrastructure', 'it']]
-];
-const codeCategory = (platform) => {
-  const p = String(platform || '').trim().toLowerCase();
-  return CODE_CATEGORIES.find(([, , names]) => names.includes(p))?.[0] || 'OT';
-};
 function nextCode(d, platform = '') {
   const prefix = `HAZ-${codeCategory(platform)}-`;
   // the next number after the highest one used in this series (older 3-digit codes like HAZ-DA-030 count too)
@@ -505,7 +493,7 @@ app.get('/api/schedule', wrap((req) => {
   const d = load(), inst = instructorOf(req.user);
   if (req.user.role !== 'Admin' && !inst) throw new HttpError(403, 'Only admins and instructors can see the schedule.');
   const list = visibleCourses(req.user, inst ? d.courses.filter((c) => teaches(inst, c)) : d.courses); // an instructor's batches: courses they teach (not ones they only author)
-  const courseOf = (c) => ({ id: c.id, code: c.code, name: c.name, customFor: c.customFor || '', duration: c.duration ?? '', instructors: c.instructors || [], maxStudents: c.maxStudents ?? '' });
+  const courseOf = (c) => ({ id: c.id, code: c.code, name: c.name, platform: c.platform || '', customFor: c.customFor || '', duration: c.duration ?? '', instructors: c.instructors || [], maxStudents: c.maxStudents ?? '' });
   // the courses a batch can be added to, and every batch with its course
   return { courses: list.map(courseOf), batches: list.flatMap((c) => (c.schedules || []).map((b) => ({ ...b, course: courseOf(c) }))) };
 }));
@@ -736,7 +724,7 @@ app.post('/api/courses/:id/customize', wrap((req, res) => {
   c.lessons = (c.lessons || []).map((l) => ({ ...l, id: uid('l') }));
   c.schedules = req.body.schedules && !inst ? (c.schedules || []).map((b) => ({ ...b, id: uid('sch') })) : [];
   // an instructor's custom version is theirs: they teach it and own its content (nobody else's names or batches come along)
-  if (inst) { c.instructors = [inst.name]; c.author = ''; if (!req.body.status) c.status = 'Draft'; }
+  if (inst) { c.instructors = [inst.name]; c.author = ''; if (!req.body.status) c.status = 'Not Yet Developed'; }
   validateCourse(c);
   c.id = uid('c'); c.updated = new Date().toISOString();
   d.courses.unshift(c); log(`Custom version ${c.name} created for ${customFor}`); syncInstructors(d);
@@ -1411,7 +1399,7 @@ app.post('/api/outlines/apply', wrap((req) => {
       if (!code && !platform) { results.push({ filename: p.filename, error: 'Choose the platform for the new course: its course code is made from it.' }); continue; }
       if (!code) code = nextCode(d, platform);
       while (d.courses.some((x) => x.code.toLowerCase() === code.toLowerCase())) code += '-2';
-      c = blankCourse({ name: p.parsed.name || p.filename.replace(/\.[^.]+$/, ''), code, platform, status: 'Draft', instructors: inst ? [inst.name] : [] });
+      c = blankCourse({ name: p.parsed.name || p.filename.replace(/\.[^.]+$/, ''), code, platform, status: 'Not Yet Developed', instructors: inst ? [inst.name] : [] });
       c.id = uid('c');
       d.courses.unshift(c);
       if (inst) makeAuthor(inst, c); // a course an instructor creates is theirs
@@ -1491,6 +1479,7 @@ app.post('/api/learning/import', upload.single('file'), wrap((req) => {
 mountTeach(app, { wrap, HttpError, load, save, uid, log, dataDir: path.dirname(DATA_FILE) });
 mountBrand(app, { wrap, HttpError, load, save, uid, log, dataDir: path.dirname(DATA_FILE) });
 mountLearn(app, { wrap, HttpError, load, save, uid, log });
+mountMeet(app, { wrap, HttpError, load });
 mountApiAdmin(app, { wrap, HttpError, load, save, uid, log });
 mountAdmin(app, { wrap, HttpError, load, save, uid, log, backup, dataFile: DATA_FILE, reset, afterReset: () => { ensureAdminLogin(); ensureLearningSetup(); } });
 
@@ -1563,6 +1552,21 @@ ensureLearningSetup();
     backup(`atlas.backup-before-instructor-sync-${stamp}.json`);
     const made = syncInstructors(d); save();
     console.log(`Instructor list: added ${made.join(', ')}`);
+  }
+}
+// course statuses taken out of the list (Draft, For Review, Lockheed, …): courses still using one move to its replacement, after a backup
+{
+  const d = load(), moving = d.courses.filter((c) => OLD_STATUSES[c.status]);
+  if (moving.length) {
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15).replace('T', '-');
+    backup(`atlas.backup-before-status-cleanup-${stamp}.json`);
+    const moved = {};
+    for (const c of moving) { const to = OLD_STATUSES[c.status]; moved[`${c.status} → ${to}`] = (moved[`${c.status} → ${to}`] || 0) + 1; c.status = to; }
+    const S = d.settings || {};
+    if (Array.isArray(S.learnerStatuses)) S.learnerStatuses = [...new Set(S.learnerStatuses.map((s) => OLD_STATUSES[s] || s))];
+    const text = Object.entries(moved).map(([k, n]) => `${n} ${k}`).join(', ');
+    log(`Course statuses tidied: ${text}`); save();
+    console.log(`Course statuses tidied: ${text}`);
   }
 }
 app.listen(PORT, () => console.log(`Hazdemy API running on http://localhost:${PORT}  (data: ${storage()})`));

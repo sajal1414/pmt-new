@@ -7,7 +7,7 @@ export const DEFAULT_SETTINGS = {
   learnerSignup: true, instructorSignup: true,
   sessionHours: 12, allowRemember: true, lockAfter: 5, lockMinutes: 15,
   twoStepRequired: 'admins', // who must use 2-step verification: off | admins | staff (admins + instructors) | everyone
-  learnerStatuses: ['Available', 'Published'], // course statuses learners can see in Explore and enroll in
+  learnerStatuses: ['Available'], // course statuses learners can see in Explore and enroll in
   emailOn: false // nothing is emailed to anyone until an admin turns this on (the test email still works)
 };
 export const CURRENCIES = ['USD', 'INR', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD'];

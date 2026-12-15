@@ -9,7 +9,7 @@ const GUIDES = [
     ['How do I add a course?', <>Go to <Link to="/courses/new">Courses → New course</Link>, or bulk-import a spreadsheet with <b>Bulk import</b>. Code and name are required.</>],
     ['How do I fill a course from a Word outline?', <>On <Link to="/courses?outlines=1">Courses → Import outlines</Link>, drop one or more .docx or .doc files. Hazdemy matches each file to a course and fills topics, objectives and lessons; you review before applying.</>],
     ['How do I get a course PDF?', <>Open the course and click <b>Download PDF</b>. Save your changes first so the PDF includes them.</>],
-    ['How is a course published?', <>Set its status to <b>Available</b> or <b>Published</b>. Courses in <b>For Review</b> show on the dashboard under Pending Approvals.</>]
+    ['How is a course published?', <>Set its status to <b>Available</b>. Courses set to <b>Pending</b> show on the dashboard under Pending Approvals.</>]
   ]],
   ['people', 'Instructors & users', [
     ['How do instructors get access?', <>They request an account on the sign-in page and you approve it on the dashboard or the <Link to="/users">Users</Link> page. You can also create the user yourself and link it to an instructor profile.</>],

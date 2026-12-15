@@ -1,10 +1,10 @@
 export const GROUPS = [
-  { id: 'available', label: 'Available & Ready', short: 'Available', statuses: ['Available', 'Published'], tone: 'ok', mark: 'var(--ok)', icon: 'doc' },
-  { id: 'dev', label: 'In Development & Review', short: 'In development', statuses: ['In Development', 'Draft', 'In Progress', 'For Review', 'Updated Version', 'Custom', 'Lockheed'], tone: 'warn', mark: 'var(--warn)', icon: 'clock' },
-  { id: 'pipeline', label: 'Pipeline & Backlog', short: 'Pipeline', statuses: ['Pipeline', 'Backlog'], tone: 'acc', mark: 'var(--accent)', icon: 'db' },
+  { id: 'available', label: 'Available & Ready', short: 'Available', statuses: ['Available'], tone: 'ok', mark: 'var(--ok)', icon: 'doc' },
+  { id: 'dev', label: 'In Development & Review', short: 'In development', statuses: ['In Development', 'Pending'], tone: 'warn', mark: 'var(--warn)', icon: 'clock' },
+  { id: 'pipeline', label: 'Pipeline & Backlog', short: 'Pipeline', statuses: ['Pipeline', 'Backlog', 'Not Yet Developed'], tone: 'acc', mark: 'var(--accent)', icon: 'db' },
   { id: 'retired', label: 'Retired & Archived', short: 'Retired', statuses: ['Retired'], tone: 'gone', mark: 'var(--gone)', icon: 'archive' }
 ];
-export const STATUSES = ['Available', 'In Development', 'Backlog', 'Pipeline', 'Draft', 'In Progress', 'For Review', 'Updated Version', 'Custom', 'Published', 'Lockheed', 'Retired'];
+export const STATUSES = ['Available', 'In Development', 'Pending', 'Not Yet Developed', 'Backlog', 'Pipeline', 'Retired'];
 export const OUTLINE = ['Missing', 'Not Yet Scoped', 'Draft', 'Partially Complete', 'Validated'];
 export const SKILLS = ['Foundational', 'Intermediate', 'Advanced'];
 export const LABLOC = ['ITZ', 'Hazdemy', 'Instructor owned', 'N/A'];
@@ -33,3 +33,7 @@ export const greeting = () => { const h = new Date().getHours(); return h < 12 ?
 
 /** Platforms a new course is created under, with the code series each one gets (HAZ-DA-0001…; see nextCode on the server). */
 export const CODE_PLATFORMS = [['Data & AI', 'DA'], ['Sustainability', 'SU'], ['Security', 'SC'], ['Automation', 'AT'], ['IT Infrastructure', 'IT'], ['Other', 'OT']];
+// which category a platform belongs to (as the server's CODE_CATEGORIES): Data and AI are Data & AI, unknown ones Other
+const CATEGORY_OF = { 'data & ai': 'Data & AI', 'data and ai': 'Data & AI', data: 'Data & AI', ai: 'Data & AI', 'data ai': 'Data & AI', sustainability: 'Sustainability',
+  security: 'Security', automation: 'Automation', 'it infrastructure': 'IT Infrastructure', infrastructure: 'IT Infrastructure', it: 'IT Infrastructure' };
+export const categoryOf = (platform) => CATEGORY_OF[String(platform || '').trim().toLowerCase()] || 'Other';

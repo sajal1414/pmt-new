@@ -6,7 +6,7 @@ import { AREA_COLOR, CODE_PLATFORMS, OUTLINE, platformIcon, platformTone } from 
 
 /* Pieces of the course page (details form + right-hand summary), from the Hazdemy course designs. */
 
-export const STATUS_COLOR = { Backlog: '#b98a8f', Pipeline: '#e8a54b', 'In Development': '#e87c84', Available: '#16a34a', Retired: '#8a8486', Draft: '#9a8f91', 'In Progress': '#2f7fd8', 'For Review': '#6d4fd8', 'Updated Version': '#0f9488', Published: '#15803d', Custom: '#4f5fd8', Lockheed: '#475569' };
+export const STATUS_COLOR = { Available: '#16a34a', 'In Development': '#e87c84', Pending: '#6d4fd8', 'Not Yet Developed': '#94a3b8', Backlog: '#b98a8f', Pipeline: '#e8a54b', Retired: '#8a8486' };
 const PLAT_COLOR = { 'Data & AI': '#8f1d24', Sustainability: '#c0267a', Security: '#d9671a', Automation: '#0f9488', 'IT Infrastructure': '#4f5fd8', Other: '#a39a9c' };
 export const platColor = (p) => PLAT_COLOR[p] || AREA_COLOR[platformTone(p)] || '#8f1d24';
 const OUTLINE_COLOR = ['#d62f3a', '#e87c84', '#e8a54b', '#4f5fd8', '#16a34a'];

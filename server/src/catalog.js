@@ -21,7 +21,7 @@ export const CATALOG_COLUMNS = CATALOG_FIELDS;
 
 const STATUS_TONE = [
   [['Available', 'Published'], '#E7F6EF', '#0B7A4F'],
-  [['Pipeline', 'Backlog'], '#F8E9E8', '#8E1B1E'],
+  [['Pipeline', 'Backlog', 'Not Yet Developed'], '#F8E9E8', '#8E1B1E'],
   [['Retired'], '#F4EDEB', '#6B5552']
 ];
 const toneOf = (s) => STATUS_TONE.find(([list]) => list.includes(s)) || [null, '#FFF3E6', '#C2410C'];

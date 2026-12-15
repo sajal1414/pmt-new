@@ -108,7 +108,8 @@ export default function Course() {
           <span className="l-inst"><span className="l-inst-av" aria-hidden="true">{(c.instructor.name || '?')[0]}</span><b>{c.instructor.name || 'Hazdemy instructor'}</b><span className="note">| {c.instructor.title}</span></span>
           <span className="l-meta">{c.rating != null && <span><span className="st">★</span><b>{c.rating.toFixed(1)}</b>&nbsp;({c.ratings})</span>}<span><Icon name="book" small />{c.lessons.length} lessons</span><span><Icon name="clock" small />{hoursLabel(c.hours)}</span>{c.delivery && <span><Icon name="people" small />{c.delivery}</span>}{e?.deadline && <span><Icon name="cal" small />Deadline {shortDate(e.deadline)}</span>}</span>
           <div className="l-extra">
-            {e?.meetingLink && <a className="btn sm primary l-join" href={e.meetingLink} target="_blank" rel="noopener noreferrer"><Icon name="ext" small />Join class</a>}
+            {e && (e.batch || e.meetingLink) && <Link className="btn sm primary l-join" to={`/classroom/${c.id}/${e.batch?.id || 'course'}`}><Icon name="video" small />Join live class</Link>}
+            {e?.meetingLink && <a className="btn sm" href={e.meetingLink} target="_blank" rel="noopener noreferrer"><Icon name="ext" small />Meeting link</a>}
             <Link className="btn sm" to={q('/learn/advisor', { course: c.id })}><Icon name="msg" small />Ask Hazdemy</Link>
             {!e && <button type="button" className={`btn sm l-wish${c.wishlisted ? ' on' : ''}`} onClick={toggleWish} aria-pressed={!!c.wishlisted}><Icon name="heart" small />{c.wishlisted ? 'In wishlist' : 'Wishlist'}</button>}
             {!e && !c.schedule?.length && <button type="button" className="btn sm" onClick={() => setReq('batch')}><Icon name="cal" small />Request a new batch</button>}

@@ -7,8 +7,8 @@ import { Field } from './ui.jsx';
 const HEAD = '"Space Grotesk", Inter, system-ui, sans-serif', BODY = 'Inter, system-ui, sans-serif';
 const AREAS = [['AI', '#7C3AED', '#8B5CF6'], ['Data', '#8E1B1E', '#E0574F'], ['Sustainability', '#14A36B', '#14A36B'], ['Security', '#E5484D', '#E5484D'], ['Automation', '#F97A3C', '#F97A3C'], ['Infrastructure', '#0E8F8F', '#0E9F9F']];
 const THEMES = {
-  light: { bg: '#FAF6F4', line: '#EAD9D6', band: '#F4E8E6', disk: '#8E1B1E', core: '#520506', dot: '#8E1B1E', ink: '#2A0F10', muted: '#6B5551', logo: '/brand/hazdemy-logo.png' },
-  dark: { bg: '#120404', line: '#3B2222', band: null, disk: '#1F1414', core: '#520506', dot: '#E0574F', ink: '#FFFFFF', muted: '#D9C9C6', logo: '/brand/hazdemy-logo-white.png' }
+  light: { bg: '#FAF6F4', line: '#EAD9D6', band: '#F4E8E6', disk: '#8E1B1E', core: '#520506', dot: '#8E1B1E', ink: '#2A0F10', muted: '#6B5551', logo: '/brand/hazdemy-logo.svg' },
+  dark: { bg: '#120404', line: '#3B2222', band: null, disk: '#1F1414', core: '#520506', dot: '#E0574F', ink: '#FFFFFF', muted: '#D9C9C6', logo: '/brand/hazdemy-logo-white.svg' }
 };
 const ORANGE = '#E8A23B';
 
@@ -167,7 +167,7 @@ export async function drawCard(canvas, side, { name = '', role = '', email = '',
     // drawn as a font glyph (vector), so it stays sharp at any size
     ctx.save(); ctx.globalAlpha = 0.09; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     ctx.font = `700 820px Georgia, 'Times New Roman', serif`; ctx.fillText('H', W / 2, H + 60); ctx.restore();
-    const logo = await loadImage('/brand/hazdemy-logo-white.png'), w = 520, h = w * logo.height / logo.width;
+    const logo = await loadImage('/brand/hazdemy-logo-white.svg'), w = 520, h = w * logo.height / logo.width;
     ctx.drawImage(logo, (W - w) / 2, 150, w, h);
     ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.font = `600 24px ${BODY}`; ctx.letterSpacing = '9px'; ctx.textAlign = 'center';
     ctx.fillText('LEARNING SERVICES', W / 2 + 4, 150 + h + 52);
@@ -227,7 +227,7 @@ export async function drawCard(canvas, side, { name = '', role = '', email = '',
     ctx.imageSmoothingQuality = 'high'; ctx.drawImage(q, qx + (qs - qw) / 2, qy + (qs - qh) / 2, qw, qh);
   }
   // the logo, bottom right, where the ribbon starts
-  const logo = await loadImage('/brand/hazdemy-logo.png'), lw = 250, lh = lw * logo.height / logo.width, lx = W - 62 - lw, ly = H - 34 - lh;
+  const logo = await loadImage('/brand/hazdemy-logo.svg'), lw = 250, lh = lw * logo.height / logo.width, lx = W - 62 - lw, ly = H - 34 - lh;
   ctx.drawImage(logo, lx, ly, lw, lh);
 }
 

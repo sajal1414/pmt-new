@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Icon from './Icon.jsx';
 import { Confirm, Dialog, Field } from './ui.jsx';
 import { useToast } from '../lib/store.jsx';
@@ -198,6 +199,7 @@ export default function ScheduleEditor({ course, onChange, error }) {
       <BatchList batches={shown.map(({ b }) => b)} showNotes
         empty={<div className="empty"><Icon name="cal" /><b>No batches scheduled</b><span>Add the next batch, for example 3 Nov, 9:00 AM – 5:00 PM IST.</span></div>}
         actions={(b, k) => { const i = shown[k].i; return <>
+          {course.id && !String(b.id || '').startsWith('new-') && b.status !== 'Cancelled' && b.mode !== 'In person' && <Link className="btn sm primary" to={`/classroom/${course.id}/${b.id}`} title="Saved batches only"><Icon name="video" small />Start class</Link>}
           <button className="btn sm" onClick={() => setEdit({ i, b: { ...b } })}><Icon name="edit" small />Edit</button>
           {b.learners?.length > 0 && <button className="btn sm" onClick={() => setMail(b)} title="Email this batch’s learners from your mail app"><Icon name="send" small />Email learners</button>}
           <button className="btn sm" onClick={() => setEdit({ i: null, b: { ...b, id: 'new-' + Date.now(), isNew: true, startDate: '', endDate: '', status: 'Open' } })}><Icon name="copy" small />Duplicate</button>

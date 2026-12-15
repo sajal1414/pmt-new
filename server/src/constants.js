@@ -1,5 +1,11 @@
 // Shared vocabularies, taken from the live Hazdemy app.
-export const STATUSES = ['Available', 'In Development', 'Backlog', 'Pipeline', 'Draft', 'In Progress', 'For Review', 'Updated Version', 'Custom', 'Published', 'Lockheed', 'Retired'];
+// course statuses (in this order on the course form); Retired courses are kept but hidden from learners
+export const STATUSES = ['Available', 'In Development', 'Pending', 'Not Yet Developed', 'Backlog', 'Pipeline', 'Retired'];
+// statuses that were in the list before 2026-12: what each became (courses are moved on start-up; imports map them too)
+export const OLD_STATUSES = { Draft: 'Not Yet Developed', 'For Review': 'Pending', 'In Progress': 'In Development', 'Updated Version': 'In Development',
+  Custom: 'In Development', Lockheed: 'In Development', Published: 'Available' };
+/** A status as it's kept now: an old name becomes its replacement. */
+export const currentStatus = (s) => OLD_STATUSES[s] || s;
 export const OUTLINE = ['Missing', 'Not Yet Scoped', 'Draft', 'Partially Complete', 'Validated'];
 export const SKILLS = ['Foundational', 'Intermediate', 'Advanced'];
 export const LABLOC = ['ITZ', 'Hazdemy', 'Instructor owned', 'N/A'];
@@ -73,3 +79,21 @@ export function cleanOwned(v) {
 
 /** How a course is sold: 'free' (enrol without paying), 'paid' (a price above 0, paid through Stripe) or 'request' (no price yet: learners ask for details). */
 export const priceKind = (c) => (c?.pricing === 'free' ? 'free' : +c?.price > 0 ? 'paid' : 'request');
+
+/* Course categories, as in course codes: HAZ-<category>-<number>, four digits, one series per category
+   (HAZ-DA-0001, HAZ-SU-0001, …). A course's platform decides its category; any platform not listed here is Other (OT).
+   The learner dashboard's shelf shows these categories too. */
+export const CODE_CATEGORIES = [
+  ['DA', 'Data & AI', ['data & ai', 'data and ai', 'data', 'ai', 'data ai']],
+  ['SU', 'Sustainability', ['sustainability']],
+  ['SC', 'Security', ['security']],
+  ['AT', 'Automation', ['automation']],
+  ['IT', 'IT Infrastructure', ['it infrastructure', 'infrastructure', 'it']]
+];
+export const codeCategory = (platform) => {
+  const p = String(platform || '').trim().toLowerCase();
+  return CODE_CATEGORIES.find(([, , names]) => names.includes(p))?.[0] || 'OT';
+};
+/** The category's name: Data & AI, Sustainability, …, or Other. */
+export const categoryName = (platform) => CODE_CATEGORIES.find(([k]) => k === codeCategory(platform))?.[1] || 'Other';
+export const CATEGORY_ORDER = [...CODE_CATEGORIES.map(([, n]) => n), 'Other'];

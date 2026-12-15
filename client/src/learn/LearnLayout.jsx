@@ -70,8 +70,8 @@ export default function LearnLayout() {
     <div className={`tapp lapp${drawer ? ' open' : ''}${collapsed ? ' collapsed' : ''}`}>
       <aside className="t-side" aria-label="Learner navigation">
         <Link to={q('/learn')} className="t-brand">
-          <span className="logo logo-img" aria-hidden="true"><img src="/brand/hazdemy-icon.png" alt="" /></span>
-          <span><img className="brand-img" src="/brand/hazdemy-logo-white.png" alt="Hazdemy Learning Services" /></span>
+          <span className="logo logo-img" aria-hidden="true"><img src="/brand/hazdemy-icon.svg" alt="" /></span>
+          <span><img className="brand-img" src="/brand/hazdemy-logo-white.svg" alt="Hazdemy Learning Services" /></span>
         </Link>
         <nav className="t-nav">
           {NAV.map(([to, icon, label]) => (

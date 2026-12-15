@@ -79,6 +79,22 @@ export function mountBrand(app, { wrap, HttpError, load, save, uid, log, dataDir
     } catch (e) { next(e); }
   });
 
+  // meeting backgrounds for the live classroom: anyone signed in, learners too (they reach /api/meet but not /api/brand);
+  // only the background images, nothing else from the brand library
+  const isBackground = (a) => a && a.category === 'background' && /\.(png|jpe?g|webp)$/i.test(a.filename || '');
+  app.get('/api/meet/backgrounds', wrap(() => list(load()).filter(isBackground).sort(order).map((a) => ({ id: a.id, title: a.title, url: `/api/meet/backgrounds/${a.id}` }))));
+  app.get('/api/meet/backgrounds/:id', (req, res, next) => {
+    try {
+      const a = list(load()).find((x) => x.id === req.params.id);
+      const file = isBackground(a) && path.join(DIR, path.basename(a.id), safeName(a.filename));
+      if (!file || !fs.existsSync(file)) throw new HttpError(404, 'Background not found.');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Type', TYPES[(a.filename.split('.').pop() || '').toLowerCase()]);
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      fs.createReadStream(file).pipe(res);
+    } catch (e) { next(e); }
+  });
+
   // the built-in logos, for the visiting card and meeting background makers
   app.get('/api/brand/logo/:name', (req, res, next) => {
     const name = String(req.params.name || '').toLowerCase();

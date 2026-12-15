@@ -27,7 +27,7 @@ const STUDENT_MSG = ['Hi, I am stuck on the lab in unit 3. Could you share a hin
 const INSTR_MSG = ['Sure, check the pipeline step settings first, then rerun the flow.', 'Yes, the recording will be shared by end of day.', 'Yes, I will send the exam details shortly.', 'I have added two links to the course resources.', 'Glad it helped! See you in the next session.', 'Please try clearing the cache; I have also raised a ticket.'];
 
 const pick = (r, a) => a[Math.floor(r() * a.length)];
-const PUBLISHED = ['Available', 'Published'], REVIEW = ['For Review'], ARCHIVED = ['Retired'];
+const PUBLISHED = ['Available', 'Published'], REVIEW = ['Pending'], ARCHIVED = ['Retired'];
 export const statusTab = (s) => (PUBLISHED.includes(s) ? 'published' : REVIEW.includes(s) ? 'review' : ARCHIVED.includes(s) ? 'archived' : 'drafts');
 
 /** Fill students / enrollments / reviews / views / threads with sample records for the current courses. */

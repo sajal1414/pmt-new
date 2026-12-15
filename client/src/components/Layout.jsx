@@ -95,8 +95,8 @@ export default function Layout() {
     <div className={`app${collapsed ? ' collapsed' : ''}${open ? ' open' : ''}`} id="app">
       <aside className="side app-side" aria-label="Sidebar">
         <Link to="/" className="brand" aria-label="Hazdemy dashboard">
-          <span className="logo logo-img" aria-hidden="true"><img src="/brand/hazdemy-icon.png" alt="" /></span>
-          <span className="brand-t"><img className="brand-img" src="/brand/hazdemy-logo-white.png" alt="Hazdemy Learning Services" /></span>
+          <span className="logo logo-img" aria-hidden="true"><img src="/brand/hazdemy-icon.svg" alt="" /></span>
+          <span className="brand-t"><img className="brand-img" src="/brand/hazdemy-logo-white.svg" alt="Hazdemy Learning Services" /></span>
         </Link>
         <nav className="nav" aria-label="Primary">
           {PAGES.filter(([, , , side]) => side !== false).map(([to, icon, label]) => item(to, icon, label, counts[to]))}

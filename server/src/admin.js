@@ -83,7 +83,7 @@ export function mountAdmin(app, opts) {
     const activity = ev.filter((x) => x.at <= Date.now() + DAY).sort((a, b) => b.at - a.at).slice(0, 6);
 
     // things waiting for an admin
-    const pendingCourses = d.courses.filter((c) => c.status === 'For Review').map((c) => ({ id: c.id, code: c.code, name: c.name, platform: c.platform, by: (c.instructors || [])[0] || c.author || '', date: c.created || '' }));
+    const pendingCourses = d.courses.filter((c) => c.status === 'Pending').map((c) => ({ id: c.id, code: c.code, name: c.name, platform: c.platform, by: (c.instructors || [])[0] || c.author || '', date: c.created || '' }));
     const pendingInstructors = d.users.filter((u) => u.status === 'Pending approval').map((u) => ({ id: u.id, name: u.name || u.email, email: u.email, by: d.instructors.find((i) => i.id === u.instructorId)?.name || '' }));
     const since = isoDay(Date.now() - 30 * DAY);
     const pendingReviews = d.reviews.filter((v) => !v.approved && v.date >= since).sort((a, b) => (b.date || '').localeCompare(a.date || ''))

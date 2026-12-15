@@ -10,6 +10,7 @@ import Instructors, { InstructorPage } from './pages/Instructors.jsx';
 import ImportPage from './pages/ImportPage.jsx';
 import Users from './pages/Users.jsx';
 import Login from './pages/Login.jsx';
+import Classroom from './pages/Classroom.jsx';
 import SchedulePage from './components/SchedulePage.jsx';
 import Requests from './pages/Requests.jsx';
 import { DataProvider, ToastProvider } from './lib/store.jsx';
@@ -77,6 +78,8 @@ function TeachNewCourse() {
 
 const router = createBrowserRouter([
   { path: '/login', element: <Login /> },
+  // a live class: full screen, for whoever may join it (the server checks)
+  { path: '/classroom/:courseId/:batchId', element: <RequireAuth><Classroom /></RequireAuth> },
   {
     path: '/teach',
     element: <RequireAuth><Area allow={['Instructor']}><DataProvider><TeachProvider><TeachLayout /></TeachProvider></DataProvider></Area></RequireAuth>,

@@ -532,10 +532,10 @@ function Reviews({ id, r, batches }) {
   );
 }
 
-/** An empty course with every field of the form, for "New course". Instructors start in Draft. */
+/** An empty course with every field of the form, for "New course". Instructors start in Not Yet Developed. */
 const emptyCourse = (admin) => ({
   ...Object.fromEntries(SECTIONS.flatMap((s) => s.f || []).map((f) => [f.k, ''])),
-  id: '', status: admin ? 'Available' : 'Draft', delivery: 'ILT', instructors: [], lessons: [], schedules: []
+  id: '', status: admin ? 'Available' : 'Not Yet Developed', delivery: 'ILT', instructors: [], lessons: [], schedules: []
 });
 // a course's address next to the list page (keeps a ?as= on the instructor area)
 const courseUrl = (back, id) => back.replace(/(\?|$)/, `/${id}$1`);
