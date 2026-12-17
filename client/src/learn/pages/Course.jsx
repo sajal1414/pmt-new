@@ -1,9 +1,11 @@
+import FeedbackForm from '../../components/FeedbackForm.jsx';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Icon from '../../components/Icon.jsx';
 import { RichView } from '../../components/RichText.jsx';
 import { LessonNotes, LessonQA } from '../../pages/CourseDetail.jsx';
 import { api } from '../../api.js';
+import LiveJoin from '../LiveJoin.jsx';
 import { useToast } from '../../lib/store.jsx';
 import { isURL } from '../../lib/constants.js';
 import BatchList from '../../components/BatchList.jsx';
@@ -35,7 +37,8 @@ export default function Course() {
   const { data: myReqs, reload: reloadReqs } = useLearnData('/api/learn/requests', { course: id });
   const [req, setReq] = useState(''); // 'batch' | 'change' | 'custom' | 'details' while asking
   const [buy, setBuy] = useState(null); // { batch } while the checkout is open
-  const [tab, setTab] = useState('lesson');
+  const loc = useLocation();
+  const [tab, setTab] = useState(loc.state?.tab || 'lesson'); // e.g. 'reviews' from My Learning's Give feedback
   const [busy, setBusy] = useState(false);
   const enrolled = !!c?.enrollment;
   const lessonId = params.get('lesson') || '';
@@ -69,7 +72,7 @@ export default function Course() {
       const r = await api.post(q(`/api/learn/courses/${id}/lessons/${l.id}`), { done: value });
       setData((d) => ({ ...d, enrollment: { ...d.enrollment, done: r.done, progress: r.progress, completed: r.completed } }));
       const gate = r.completed && value && r.progress === 100 && r.reviewNeeded;
-      if (gate) { toast('Course completed! Leave a review to get your certificate.'); setTab('reviews'); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      if (gate) { toast('Course completed! Answer the feedback form to get your certificate.'); setTab('reviews'); window.scrollTo({ top: 0, behavior: 'smooth' }); }
       else if (r.completed && value && r.progress === 100) toast('Course completed! Your certificate is ready.');
       if (next && !gate) open(next);
       reloadSummary();
@@ -86,7 +89,12 @@ export default function Course() {
 
   // a course with batches is joined on one of them: Enroll on each batch, or which one is yours
   const enrollIn = (b) => {
-    if (e) return e.batch?.id === b.id ? <span className="pill ok"><Icon name="check" small />Your batch</span> : null;
+    if (e && e.batch) return e.batch.id === b.id ? <span className="pill ok"><Icon name="check" small />Your batch</span> : null;
+    if (e) { // enrolled, no batch yet: book this one
+      const full = b.status === 'Full' || (b.seats !== '' && b.seats != null && b.booked >= +b.seats);
+      return full ? <span className="pill red">Full</span>
+        : <button type="button" className="btn sm primary" onClick={() => api.post(`/api/learn/courses/${c.id}/book-batch`, { batchId: b.id }).then(() => { toast('You’re booked on this batch.'); reload(); }, (x) => toast(x.message))}><Icon name="check" small />Book this batch</button>;
+    }
     const full = b.status === 'Full' || (b.seats !== '' && b.seats != null && b.booked >= +b.seats);
     return full ? <span className="pill red">Full</span>
       : !hasPrice(c) ? <button type="button" className="btn sm primary" onClick={() => setReq('details')}><Icon name="msg" small />Ask for details</button>
@@ -96,6 +104,9 @@ export default function Course() {
   const batchToday = c.enrollment?.batch?.today || '';
   const lockedOn = (l) => (l?.opensOn && batchToday && l.opensOn > batchToday ? l.opensOn : '');
   const dayLabel = (s) => new Date(s + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+  // booked on a live (online) batch that still has classes to come: the class is the main action, not the lessons
+  // (a batch still to come, or a course-wide live class with no batch times yet)
+  const live = !!e && (e.batch ? !!e.batch.next && e.batch.mode !== 'In person' : !!e.meetingLink);
   return (
     <>
       <Link to={q(enrolled ? '/learn/my-learning' : '/learn/explore')} className="back" style={{ alignSelf: 'flex-start' }}><Icon name="back" small />{enrolled ? 'My Learning' : 'Explore Courses'}</Link>
@@ -108,8 +119,8 @@ export default function Course() {
           <span className="l-inst"><span className="l-inst-av" aria-hidden="true">{(c.instructor.name || '?')[0]}</span><b>{c.instructor.name || 'Hazdemy instructor'}</b><span className="note">| {c.instructor.title}</span></span>
           <span className="l-meta">{c.rating != null && <span><span className="st">★</span><b>{c.rating.toFixed(1)}</b>&nbsp;({c.ratings})</span>}<span><Icon name="book" small />{c.lessons.length} lessons</span><span><Icon name="clock" small />{hoursLabel(c.hours)}</span>{c.delivery && <span><Icon name="people" small />{c.delivery}</span>}{e?.deadline && <span><Icon name="cal" small />Deadline {shortDate(e.deadline)}</span>}</span>
           <div className="l-extra">
-            {e && (e.batch || e.meetingLink) && <Link className="btn sm primary l-join" to={`/classroom/${c.id}/${e.batch?.id || 'course'}`}><Icon name="video" small />Join live class</Link>}
-            {e?.meetingLink && <a className="btn sm" href={e.meetingLink} target="_blank" rel="noopener noreferrer"><Icon name="ext" small />Meeting link</a>}
+            {/* joining is in the live-class box while classes are to come; once the batch's classes are over there's nothing to join */}
+            {e?.meetingLink && live && <a className="btn sm" href={e.meetingLink} target="_blank" rel="noopener noreferrer"><Icon name="ext" small />Meeting link</a>}
             <Link className="btn sm" to={q('/learn/advisor', { course: c.id })}><Icon name="msg" small />Ask Hazdemy</Link>
             {!e && <button type="button" className={`btn sm l-wish${c.wishlisted ? ' on' : ''}`} onClick={toggleWish} aria-pressed={!!c.wishlisted}><Icon name="heart" small />{c.wishlisted ? 'In wishlist' : 'Wishlist'}</button>}
             {!e && !c.schedule?.length && <button type="button" className="btn sm" onClick={() => setReq('batch')}><Icon name="cal" small />Request a new batch</button>}
@@ -121,6 +132,13 @@ export default function Course() {
         <div className="l-buy">
           {confirming ? <span className="note" role="status">Confirming your payment…</span> : e ?(needsReview ? <button className="btn primary" onClick={() => setTab('reviews')}><Icon name="star" small />Review to get certificate</button>
             : certId ? <a className="btn primary" href={q(`/api/learn/certificates/${certId}/pdf`)} download><Icon name="award" small />Download certificate</a>
+            : live ? <LiveJoin to={`/classroom/${c.id}/${e.batch?.id || 'course'}`} next={e.batch?.next} refresh={reload} pick={!e.batch && c.schedule?.length > 0 ? () => setTab('schedule') : null} />
+            : e.batch && e.batch.mode !== 'In person' ? ( // a live batch whose classes are all over: no Start Course, just what's left to do
+              <div className="l-live">
+                <span className="l-live-h"><Icon name="check" small />Live classes finished</span>
+                <span className="l-live-w">{e.feedbackDue ? 'Tell us how the training went.' : 'Thank you for your feedback.'}</span>
+                {e.feedbackDue && <button type="button" className="btn primary" onClick={() => setTab('reviews')}><Icon name="star" small />Give feedback</button>}
+              </div>)
             : c.lessons.length ? <button className="btn primary" onClick={() => open(current)}><Icon name="play" small />{e.progress ? 'Continue' : 'Start Course'}</button> : null)
             : (<><b className={`l-price big${c.free ? ' free' : hasPrice(c) ? '' : ' ask'}`}>{price(c.price, c.free)}</b>{!hasPrice(c)
               ? <button className="btn primary" onClick={() => setReq('details')}><Icon name="msg" small />Ask for details</button>
@@ -209,15 +227,16 @@ export default function Course() {
         </section>
       )}
 
-      {tab === 'reviews' && (
-        <div className="t-two wide-left">
+      {tab === 'reviews' && (<>
+        {e && (!c.myReview || (e.batch && e.feedbackDue)) && <section className="card fb-card"><h2>Training feedback{c.myReview && e.batch ? ' for this batch' : ''}</h2>{needsReview && <p className="l-revgate"><Icon name="award" small />Answer the feedback form to unlock your certificate.</p>}<FeedbackForm courseId={c.id} onDone={() => { if (needsReview) toast('Thanks for your feedback! Your certificate is ready.'); reload(); reloadSummary(); }} /></section>}
+        <div className={e && c.myReview ? 't-two wide-left' : ''}>
           <section className="card">
             <div className="chead"><h2>Learner reviews</h2>{c.rating != null && <span className="t-avg"><b>{c.rating.toFixed(1)}</b><Stars value={c.rating} /><span className="note">{c.ratings} reviews</span></span>}</div>
             {c.reviews.length ? <ul className="t-list">{c.reviews.map((v) => <li key={v.id} className="t-review"><div><div className="t-rh"><b>{v.student}</b><time>{ago(v.date)}</time></div><Stars value={v.rating} /><p>{v.comment}</p>{v.instructorRating && <div className="l-irev"><span className="note">Instructor</span><Stars value={v.instructorRating} />{v.instructorComment && <p>{v.instructorComment}</p>}</div>}{v.reply && <div className="t-reply"><b>Instructor reply</b><p>{v.reply}</p></div>}</div></li>)}</ul> : <p className="note">No reviews yet.</p>}
           </section>
-          {e && <section className="card">{needsReview && <p className="l-revgate"><Icon name="award" small />Submit your review to unlock your certificate.</p>}<ReviewBox courseId={c.id} instructor={c.instructor?.name} mine={c.myReview} onSaved={() => { if (needsReview) toast('Thanks for your review! Your certificate is ready.'); reload(); reloadSummary(); }} /></section>}
+          {e && c.myReview && <section className="card"><ReviewBox courseId={c.id} instructor={c.instructor?.name} mine={c.myReview} onSaved={() => { reload(); reloadSummary(); }} /></section>}
         </div>
-      )}
+      </>)}
       <Checkout course={buy ? { ...c, lessons: c.lessons.length } : null} batch={buy?.batch} onClose={() => setBuy(null)} onEnrolled={() => { reload(); reloadSummary(); }} />
       <RequestDialog kind={req} course={c} current={(c.schedule || []).find((b) => b.id === e?.batch?.id) || e?.batch} onClose={() => setReq('')} onDone={reloadReqs} />
     </>

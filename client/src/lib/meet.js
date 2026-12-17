@@ -24,7 +24,9 @@ export class MeetClient {
     this.es.addEventListener('signal', (e) => this.signal(JSON.parse(e.data)));
     this.es.addEventListener('chat', (e) => { const m = JSON.parse(e.data); this.chat.push(m); this.emit('chat', m); });
     this.es.addEventListener('mute', (e) => this.emit('mute', JSON.parse(e.data)));
+    this.es.addEventListener('feedback', (e) => this.emit('feedback', JSON.parse(e.data)));
     this.es.addEventListener('removed', (e) => { this.emit('removed', JSON.parse(e.data)); this.leave(); });
+    this.es.addEventListener('ended', (e) => { this.emit('ended', JSON.parse(e.data)); this.leave(); });
     this.es.onerror = () => { if (!this.closed) this.emit('connection', this.es.readyState === EventSource.CLOSED ? 'closed' : 'reconnecting'); };
   }
 
@@ -111,7 +113,7 @@ export class MeetClient {
 
   state(s) { if (this.id) return api.post(`${this.base}/state`, { from: this.id, ...s }).catch(() => {}); }
   say(text) { return api.post(`${this.base}/chat`, { from: this.id, text }); }
-  host(action, target) { return api.post(`${this.base}/host`, { from: this.id, action, target }); }
+  host(action, target, extra = {}) { return api.post(`${this.base}/host`, { from: this.id, action, target, ...extra }); }
 
   leave() {
     if (this.closed) return;

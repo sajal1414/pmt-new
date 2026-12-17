@@ -1,3 +1,4 @@
+import FeedbackForm from '../../components/FeedbackForm.jsx';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon.jsx';
@@ -15,10 +16,10 @@ export default function Reviews() {
       <section className="t-head"><div><h1>Reviews</h1><p>Rate the courses you take. Your feedback helps instructors and other learners.</p></div></section>
       {data.toReview.length > 0 && (
         <section className="card">
-          <h2>Waiting for your review</h2>
+          <h2>Waiting for your feedback</h2>
           <ul className="t-list">{data.toReview.map((c) => (
             <li key={c.courseId} className="l-torev"><div><div className="t-rh"><b>{c.name}</b><span className="note">{c.progress}% complete</span></div>
-              {editing === c.courseId ? <ReviewForm courseId={c.courseId} instructor={c.instructor} onDone={() => { setEditing(null); reload(); }} onCancel={() => setEditing(null)} /> : <button className="btn sm" onClick={() => setEditing(c.courseId)}><Icon name="star" small />Write a review</button>}</div></li>
+              {editing === c.courseId ? <FeedbackForm courseId={c.courseId} onDone={() => { setEditing(null); reload(); }} /> : <button className="btn sm" onClick={() => setEditing(c.courseId)}><Icon name="star" small />Give feedback</button>}</div></li>
           ))}</ul>
         </section>
       )}

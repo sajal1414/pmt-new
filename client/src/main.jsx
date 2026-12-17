@@ -53,6 +53,8 @@ import ASettings from './admin/pages/Settings.jsx';
 import AHelp from './admin/pages/Help.jsx';
 import AWebsiteApi from './admin/pages/WebsiteApi.jsx';
 import ManageLayout from './manage/ManageLayout.jsx';
+import FeedbackResults from './components/FeedbackResults.jsx';
+import { PageHead } from './components/ui.jsx';
 import { TeamDashboard, Learners as MLearners, LearnerPage as MLearner, Classes as MClasses, Enrol as MEnrol } from './manage/pages.jsx';
 
 function AdminOnly({ children }) {
@@ -64,6 +66,9 @@ function Area({ allow, children }) {
   const role = useAuth().user?.role;
   return allow.includes(role) ? children : <Navigate to={HOME[role] || '/login'} replace />;
 }
+// training feedback results: admins see names and edit the questions; instructors see their own batches without names
+const AFeedback = () => <><PageHead eyebrow="Learners" title="Training Feedback" summary="What learners said at the end of each training. Click a batch to see only its answers." /><FeedbackResults url="/api/admin/feedback" named /></>;
+const TFeedback = () => <><section className="t-head"><div><h1>Training Feedback</h1><p>What learners said at the end of your trainings. Answers are anonymous.</p></div></section><FeedbackResults url="/api/teach/feedback" /></>;
 function TeachCourse() {
   const { q } = useTeach();
   const { id } = useParams();
@@ -95,6 +100,7 @@ const router = createBrowserRouter([
       { path: 'analytics', element: <TAnalytics /> },
       { path: 'messages', element: <TMessages /> },
       { path: 'reviews', element: <TReviews /> },
+      { path: 'feedback', element: <TFeedback /> },
       { path: 'certificates', element: <TCertificates /> },
       { path: 'resources', element: <TResources /> },
       { path: 'brand', element: <TBrand /> },
@@ -153,6 +159,7 @@ const router = createBrowserRouter([
       { path: 'content', element: <AContent /> },
       { path: 'assignments', element: <AAssignments /> },
       { path: 'reviews', element: <AReviews /> },
+      { path: 'feedback', element: <AFeedback /> },
       { path: 'certificates', element: <ACertificates /> },
       { path: 'reports', element: <AReports /> },
       { path: 'payments', element: <APayments /> },

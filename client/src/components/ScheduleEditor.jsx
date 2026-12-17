@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './Icon.jsx';
 import { Confirm, Dialog, Field } from './ui.jsx';
@@ -6,11 +6,23 @@ import { useToast } from '../lib/store.jsx';
 import { useSite } from '../lib/site.js';
 import { api } from '../api.js';
 import BatchList from './BatchList.jsx';
+import ClassState, { batchPhase } from './ClassState.jsx';
+import FeedbackResults from './FeedbackResults.jsx';
+import { useAuth } from '../lib/auth.jsx';
 import { ZONES, localZone, zoneName, zoneAbbr, timesIn, zonedToUtc, shiftLabel } from '../lib/timezones.js';
 
 const STATUSES = ['Open', 'Few seats left', 'Full', 'Cancelled'];
 const MODES = ['Virtual', 'In person', 'Hybrid'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// class times: "09:00" ↔ minutes since midnight
+const toMins = (t) => { const m = /^(\d{2}):(\d{2})$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+const fromMins = (n) => { const x = ((Math.round(n) % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
+/** How long one class day is, in minutes: the course's hours over its days (8 hours when that isn't known). */
+export const dayLength = (course) => { const h = +course?.hours, d = Math.max(1, Math.ceil(+course?.duration || 1)); const per = h > 0 ? h / d : 8; return Math.round(Math.min(10, Math.max(0.5, per)) * 2) * 30; };
+/** The batch's own classroom in Atlas: the link to share (learners on the batch can open it). */
+export const atlasLink = (courseId, batchId) => `${window.location.origin}/classroom/${courseId}/${batchId}`;
+const newBatchId = () => 'sch' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const copyText = async (t) => { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } };
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 // batches run Monday to Friday, unless the class days say it's a weekend batch ("Sat & Sun")
 const weekendOf = (s) => [0, 6].includes(new Date(s + 'T12:00:00Z').getUTCDay());
@@ -51,14 +63,16 @@ function problems(b) {
 /** A new batch for `course`, starting from the times and settings of its last one. */
 export function blankBatch(course, list = []) {
   const last = list[list.length - 1];
-  return { id: 'new-' + Date.now(), isNew: true, startDate: '', endDate: '', startTime: last?.startTime || '09:00', endTime: last?.endTime || '17:00', timeZone: last?.timeZone || 'Asia/Kolkata',
+  return { id: 'new-' + Date.now(), isNew: true, startDate: '', endDate: '', startTime: last?.startTime || '09:00', endTime: fromMins((toMins(last?.startTime) ?? 9 * 60) + dayLength(course)), timeZone: last?.timeZone || 'Asia/Kolkata',
     days: last?.days || 'Mon–Fri', mode: last?.mode || 'Virtual', location: '', instructor: (course.instructors || [])[0] || '', seats: course.maxStudents || '', status: 'Open', notes: '', meetingLink: '', learners: [] };
 }
 
 export function BatchDialog({ open, initial, course, onClose, onSave }) {
+  const toast = useToast();
   const [b, setB] = useState(() => initial && { ...initial, learnersText: (initial.learners || []).join('\n') });
   const [err, setErr] = useState({});
   const [touchedEnd, setTouchedEnd] = useState(!!initial?.endDate);
+  const [touchedEndTime, setTouchedEndTime] = useState(false); // the end time was changed by hand in this window
   const here = localZone();
   const zoneOptions = useMemo(() => {
     const list = ZONES.map(([z, n]) => ({ value: z, label: `${n} (${zoneAbbr(z)})` }));
@@ -70,15 +84,20 @@ export function BatchDialog({ open, initial, course, onClose, onSave }) {
     const n = { ...s, [k]: v };
     // a new start date moves the end date along with it, using the course length, until the end is set by hand
     if (k === 'startDate' && DATE.test(v) && !touchedEnd) n.endDate = weekendBatch(n) ? addDays(v, days - 1) : addWorkDays(v, days - 1);
+    // a new start time moves the end time with it: the course's hours per day, or the length you set by changing the end time here
+    if (k === 'startTime' && toMins(v) != null) {
+      const was = toMins(s.endTime) - toMins(s.startTime), len = touchedEndTime && was > 0 ? was : dayLength(course);
+      n.endTime = fromMins(toMins(v) + len);
+    }
     return n;
   });
   const ready = DATE.test(b.startDate) && b.startTime && b.endTime && b.startTime !== b.endTime && b.timeZone;
-  const preview = ready ? [here, ...ZONES.map(([z]) => z)].filter((z, i, a) => z !== b.timeZone && a.indexOf(z) === i).slice(0, 8) : [];
+  const preview = ready ? ['America/New_York', here, ...ZONES.map(([z]) => z)].filter((z, i, a) => (z !== b.timeZone || z === 'America/New_York') && a.indexOf(z) === i).slice(0, 8) : [];
   const save = () => {
     const e = problems(b);
     setErr(e);
     if (Object.keys(e).length) return;
-    const { learnersText, ...rest } = b;
+    const { learnersText, atlasShown, ...rest } = b;
     onSave({ ...rest, learners: emailsOf(learnersText), endDate: b.endDate || b.startDate, seats: b.seats === '' ? '' : Math.round(+b.seats) });
   };
   return (
@@ -88,14 +107,31 @@ export function BatchDialog({ open, initial, course, onClose, onSave }) {
         <Field id="b-sd" label="Start date" type="date" required value={b.startDate} onChange={set('startDate')} error={err.startDate} />
         <Field id="b-ed" label="End date" type="date" value={b.endDate} onChange={(v) => { setTouchedEnd(true); set('endDate')(v); }} error={err.endDate} />
         <Field id="b-st" label="Class starts" type="time" required value={b.startTime} onChange={set('startTime')} error={err.startTime} />
-        <Field id="b-et" label="Class ends" type="time" required value={b.endTime} onChange={set('endTime')} error={err.endTime} />
+        <Field id="b-et" label="Class ends" type="time" required value={b.endTime} onChange={(v) => { setTouchedEndTime(true); set('endTime')(v); }} error={err.endTime} />
+        {(() => { const len = toMins(b.endTime) - toMins(b.startTime), want = dayLength(course); return b.startTime && b.endTime && len > 0 && len !== want && (
+          <p className="note full bt-len" style={{ margin: '-6px 0 0' }}>These classes last {len / 60} h a day; the course is {want / 60} h a day.{' '}
+            <button type="button" className="linkbtn" onClick={() => setB((x) => ({ ...x, endTime: fromMins(toMins(x.startTime) + want) }))}>Set end to {(() => { const t = fromMins(toMins(b.startTime) + want); return t; })()}</button></p>
+        ); })()}
         <Field id="b-tz" className="full" label="Time zone of these times" type="select" required hideEmpty options={zoneOptions} value={b.timeZone} onChange={set('timeZone')} error={err.timeZone} />
         <Field id="b-days" label="Class days (optional)" value={b.days} onChange={set('days')} placeholder="e.g. Mon–Fri, or Sat & Sun" />
         <p className="note full" style={{ margin: '-6px 0 0' }}>Batches run Monday to Friday and don’t run over a weekend: a 3-day course starts Monday to Wednesday. For a weekend batch, put Sat or Sun in Class days.</p>
         <Field id="b-mode" label="Delivery" type="select" required hideEmpty options={MODES} value={b.mode} onChange={set('mode')} />
         <Field id="b-loc" className="full" label={b.mode === 'Virtual' ? 'Platform (optional)' : 'Location (optional)'} value={b.location} onChange={set('location')} placeholder={b.mode === 'Virtual' ? 'e.g. Zoom, Microsoft Teams' : 'e.g. Hazdemy Bengaluru, 4th floor'} />
-        <Field id="b-meet" className="full" label="Zoom / meeting link (optional)" type="url" value={b.meetingLink || ''} onChange={set('meetingLink')} error={err.meetingLink} placeholder="https://zoom.us/j/…" />
-        <p className="note full" style={{ margin: '-6px 0 0' }}>Only learners enrolled in this batch see the link, with a Join class button. Left blank, they get the course’s meeting link (Details tab), if it has one.</p>
+        {b.mode !== 'In person' && (
+          <div className="full bt-atlas">
+            <b><Icon name="video" small />Atlas meeting link</b>
+            {!course.id ? <p className="note">Save the course first, then the batch gets its Atlas meeting link.</p>
+              : b.atlasShown || !String(b.id).startsWith('new-') ? (
+                <>
+                  <div className="bt-link"><input readOnly value={atlasLink(course.id, b.id)} onFocus={(e) => e.target.select()} aria-label="Atlas meeting link" />
+                    <button type="button" className="btn sm" onClick={async () => toast(await copyText(atlasLink(course.id, b.id)) ? 'Atlas meeting link copied' : 'Select the link and copy it')}><Icon name="copy" small />Copy</button></div>
+                  <p className="note">The class runs inside Atlas. Learners on this batch join with <b>Join live class</b> on their course page, or with this link (they sign in first).{String(b.id).startsWith('sch') && initial.isNew ? ' It works once you save the batch.' : ''}</p>
+                </>
+              ) : <button type="button" className="btn sm primary" onClick={() => setB((x) => ({ ...x, id: String(x.id).startsWith('new-') ? newBatchId() : x.id, atlasShown: true }))}><Icon name="link" small />Generate Atlas meeting link</button>}
+          </div>
+        )}
+        <Field id="b-meet" className="full" label="Zoom / other meeting link (optional)" type="url" value={b.meetingLink || ''} onChange={set('meetingLink')} error={err.meetingLink} placeholder="https://zoom.us/j/…" />
+        <p className="note full" style={{ margin: '-6px 0 0' }}>Only if the class is held outside Atlas. Learners on this batch see it next to Join live class.</p>
         <Field id="b-inst" label="Instructor" type="select" options={course.instructors || []} value={b.instructor} onChange={set('instructor')} />
         <Field id="b-seats" label="Seats (optional)" type="number" step="1" value={b.seats} onChange={set('seats')} error={err.seats} />
         <Field id="b-status" label="Status" type="select" required hideEmpty options={STATUSES} value={b.status} onChange={set('status')} />
@@ -116,6 +152,7 @@ export function BatchDialog({ open, initial, course, onClose, onSave }) {
 const longDay = (s) => new Date(s + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 /** The message for a batch's learners: what, when (in the batch's own time zone), how and who. */
 function batchMessage(course, b) {
+  const saved = course.id && !String(b.id || '').startsWith('new-');
   const t = timesIn(b, b.timeZone);
   const when = b.endDate && b.endDate !== b.startDate ? `${longDay(b.startDate)} – ${longDay(b.endDate)}` : longDay(b.startDate);
   return {
@@ -126,6 +163,7 @@ function batchMessage(course, b) {
       `Dates: ${when}`,
       `Time: ${t.times} ${t.abbr} (${zoneName(b.timeZone)})${b.days ? `, ${b.days}` : ''}`,
       `Delivery: ${b.mode}${b.location ? ` · ${b.location}` : ''}`,
+      b.mode !== 'In person' && (b.meetingLink ? `Join: ${b.meetingLink}` : saved ? `Join the class in Atlas: ${atlasLink(course.id, b.id)}` : null),
       b.instructor && `Instructor: ${b.instructor}`, '',
       'Regards,', 'Hazdemy Learning Services'
     ].filter((x) => x !== false && x != null).join('\n')
@@ -178,6 +216,17 @@ export default function ScheduleEditor({ course, onChange, error }) {
   const [del, setDel] = useState(null);
   const [showPast, setShowPast] = useState(false);
   const [mail, setMail] = useState(null); // the batch whose learners are being emailed
+  const [fb, setFb] = useState(null); // the batch whose feedback is open
+  // training feedback answers per batch (admins see names; instructors only their own batches, without names)
+  const { user } = useAuth();
+  const fbUrl = user?.role === 'Admin' ? '/api/admin/feedback' : '/api/teach/feedback';
+  const [fbCount, setFbCount] = useState({});
+  useEffect(() => {
+    if (!course.id) return;
+    api.get(`${fbUrl}?courseId=${encodeURIComponent(course.id)}`)
+      .then((r) => setFbCount(Object.fromEntries((r.batches || []).map((x) => [x.batchId, x]))), () => setFbCount({}));
+  }, [course.id, fbUrl]);
+  const toast = useToast();
   const now = today();
   const shown = list.map((b, i) => ({ b, i })).filter(({ b }) => showPast || b.endDate >= now);
   const past = list.length - list.filter((b) => b.endDate >= now).length;
@@ -197,14 +246,21 @@ export default function ScheduleEditor({ course, onChange, error }) {
       </div>
       {error && <p className="bt-err" role="alert">{error}</p>}
       <BatchList batches={shown.map(({ b }) => b)} showNotes
+        head={(b) => (b.startedOn || b.endedOn || batchPhase(b) === 'now') && <div className="bt-actual"><ClassState b={b} phase={batchPhase(b)} /></div>}
         empty={<div className="empty"><Icon name="cal" /><b>No batches scheduled</b><span>Add the next batch, for example 3 Nov, 9:00 AM – 5:00 PM IST.</span></div>}
         actions={(b, k) => { const i = shown[k].i; return <>
           {course.id && !String(b.id || '').startsWith('new-') && b.status !== 'Cancelled' && b.mode !== 'In person' && <Link className="btn sm primary" to={`/classroom/${course.id}/${b.id}`} title="Saved batches only"><Icon name="video" small />Start class</Link>}
+          {course.id && !String(b.id || '').startsWith('new-') && b.status !== 'Cancelled' && b.mode !== 'In person' && <button className="btn sm" onClick={async () => toast(await copyText(atlasLink(course.id, b.id)) ? 'Atlas meeting link copied' : atlasLink(course.id, b.id))} title="Copy this batch’s Atlas meeting link"><Icon name="link" small />Copy link</button>}
+          {course.id && !String(b.id || '').startsWith('new-') && <button className="btn sm" onClick={() => setFb(b)} title="The training feedback from this batch's learners">
+            <Icon name="star" small />Feedback{fbCount[b.id] ? ` (${fbCount[b.id].responses}${fbCount[b.id].invited ? ' of ' + fbCount[b.id].invited : ''})` : ''}{fbCount[b.id]?.satisfaction != null ? ` · ${fbCount[b.id].satisfaction}% satisfied` : ''}</button>}
           <button className="btn sm" onClick={() => setEdit({ i, b: { ...b } })}><Icon name="edit" small />Edit</button>
           {b.learners?.length > 0 && <button className="btn sm" onClick={() => setMail(b)} title="Email this batch’s learners from your mail app"><Icon name="send" small />Email learners</button>}
           <button className="btn sm" onClick={() => setEdit({ i: null, b: { ...b, id: 'new-' + Date.now(), isNew: true, startDate: '', endDate: '', status: 'Open' } })}><Icon name="copy" small />Duplicate</button>
           <button className="btn sm ad-no" onClick={() => setDel(i)}><Icon name="trash" small />Delete</button>
         </>; }} />
+      {fb && <Dialog open wide title={`Training feedback: batch ${fb.startDate}${fb.endDate !== fb.startDate ? ' – ' + fb.endDate : ''}`} subtitle={`${course.code ? course.code + ' · ' : ''}${course.name}`} onClose={() => setFb(null)}>
+        <FeedbackResults url={fbUrl} named={user?.role === 'Admin'} initial={{ courseId: course.id, batchId: fb.id }} />
+      </Dialog>}
       {past > 0 && <button className="linkbtn" onClick={() => setShowPast((v) => !v)}>{showPast ? 'Hide' : 'Show'} {past} finished batch{past > 1 ? 'es' : ''}</button>}
       <EmailDialog key={mail?.id || 'none-mail'} course={course} batch={mail} onClose={() => setMail(null)} />
       <BatchDialog key={edit?.b.id || 'none'} open={!!edit} initial={edit?.b} course={course} onClose={() => setEdit(null)} onSave={put} />

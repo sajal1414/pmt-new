@@ -185,7 +185,7 @@ export default function Dashboard() {
         <blockquote className="l-quote"><span className="script">Small steps<br />lead to big results!</span></blockquote>
       </section>
 
-      <div className="t-grid">
+      {!fresh && <div className="t-grid">
         <div className="t-col">
           {!fresh && cur && (
             <section className="card l-current">
@@ -227,15 +227,8 @@ export default function Dashboard() {
               ))}</ul> : <p className="note" style={{ margin: 0 }}>No deadlines. Learn at your own pace.</p>}
             </section>
           )}
-          {fresh && (
-            <section className="card l-journey">
-              <span className="l-trophy" aria-hidden="true">🏆</span>
-              <div><h2>Start Your Learning Journey</h2><p className="note">Choose courses, set your goals and track your progress.</p></div>
-              <button className="btn primary" onClick={() => advisor()}>Set Learning Goals<Icon name="arrow" small /></button>
-            </section>
-          )}
         </aside>
-      </div>
+      </div>}
 
       {/* every category, across the whole page */}
       {data.shelf?.length > 0 && <BookShelf books={data.shelf} q={q} />}

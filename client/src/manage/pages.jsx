@@ -190,7 +190,7 @@ export function LearnerPage() {
             <div><dt>Live class</dt><dd>{c.batch ? <>{fmt(c.batch.startDate)} – {fmt(c.batch.endDate)}{c.batch.times && <span className="note"> · {c.batch.times}</span>}{c.batch.next && <><br /><b>Next class {short(c.batch.next)}</b></>}</> : 'Self-paced'}</dd></div>
           </dl>
           {c.certificate ? <a className="btn sm" href={`/api/manage/certificates/${c.id}/pdf`} target="_blank" rel="noreferrer"><Icon name="award" small />Certificate {c.certificate}</a>
-            : c.reviewNeeded ? <p className="note">Completed. The certificate unlocks once {l.name.split(' ')[0]} reviews the course.</p> : null}
+            : c.reviewNeeded ? <p className="note">Completed. The certificate unlocks once {l.name.split(' ')[0]} answers the training feedback form.</p> : null}
         </section>
       )) : <div className="card"><p className="note">{l.name} isn’t on any course yet.</p><Link className="btn primary sm" to={`/manage/enrol?learner=${l.id}`}>Enrol them</Link></div>}
     </div>

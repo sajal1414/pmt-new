@@ -47,7 +47,8 @@ export async function drawBackground(canvas, { theme = 'light', name = '', subti
       ctx.fillStyle = t.muted; ctx.font = `600 14px ${BODY}`; ctx.letterSpacing = '3.5px'; ctx.fillText('COURSE AREAS', 96, 767); ctx.letterSpacing = '0px';
       AREAS.forEach(([label, light, dark], i) => { const y = 795 + i * 35.6; disk(ctx, 102, y, 6, theme === 'dark' ? dark : light); ctx.fillStyle = t.ink; ctx.font = `400 19px ${BODY}`; ctx.textBaseline = 'middle'; ctx.fillText(label, 122, y + 1); ctx.textBaseline = 'alphabetic'; });
     }
-    ctx.drawImage(await loadImage(t.logo), 84, 68, 336, 130);
+    // at the logo's own proportions (672 × 180), never squeezed into a box of another shape
+    { const logo = await loadImage(t.logo), lw = 420, lh = lw * (logo.naturalHeight || logo.height) / (logo.naturalWidth || logo.width); ctx.drawImage(logo, 84, 76, lw, lh); }
   }
   // name and line top-right (on a photo: a soft panel behind them so they read on any picture)
   ctx.textAlign = 'right';

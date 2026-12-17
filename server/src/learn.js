@@ -8,7 +8,7 @@ import { isHttps } from './security.js';
 import { payConfig, announcementsFor, learnerSees, settingsOf } from './settings.js';
 import { sendLater } from './mail.js';
 import { isHtml } from './richtext.js';
-import { upcomingBatches, publicBatch, batchOf, lessonOpens, todayIn } from './schedule.js';
+import { upcomingBatches, publicBatch, batchOf, lessonOpens, todayIn, nextSession } from './schedule.js';
 
 const LEVEL = { Foundational: 'Beginner', Intermediate: 'Intermediate', Advanced: 'Advanced' };
 const plain = (s) => (isHtml(s) ? String(s).replace(/<li>/g, ' • ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>') : String(s || '')).replace(/\s+/g, ' ').trim();
@@ -79,8 +79,20 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
     if (!c) return null;
     const by = e.assignedBy && d.instructors.find((i) => i.id === e.assignedBy);
     return { id: e.id, course: card(d, c, R, s), enrolled: e.enrolled, lastActive: e.lastActive, completed: e.completed, progress: progressOf(e, c), source: e.source || (e.amount ? 'purchase' : 'assigned'),
-      deadline: e.deadline || '', assignedBy: by?.name || (e.assignedBy === 'admin' ? 'Hazdemy Admin' : ''), payment: e.paymentStatus || '', done: e.done || [] };
+      deadline: e.deadline || '', assignedBy: by?.name || (e.assignedBy === 'admin' ? 'Hazdemy Admin' : ''), payment: e.paymentStatus || '', done: e.done || [], live: liveOf(c, e, s), ...classesOver(d, c, e, s) };
   }).filter(Boolean);
+  // an online batch whose classes are all over (as on the course page): "Classes finished", and whether feedback is due
+  const classesOver = (d, c, e, s) => {
+    const b = batchOf(c, e, s.email);
+    if (!b || b.mode === 'In person' || b.status === 'Cancelled' || nextSession(b)) return {};
+    return { classesOver: true, feedbackDue: !(d.feedback || []).some((f) => f.studentId === s.id && f.courseId === c.id && (f.batchId || '') === b.id) };
+  };
+  // an online batch with a class still to come: its next class, for the countdown on the learner's pages
+  const liveOf = (c, e, s) => {
+    const b = !e.completed && batchOf(c, e, s.email);
+    const next = b && b.mode !== 'In person' ? nextSession(b) : null;
+    return next ? { batchId: b.id, next } : null;
+  };
   const streak = (s) => {
     const days = new Set(s.activeDays);
     let n = 0, t = Date.now();
@@ -113,6 +125,10 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
     d.enrollments.push(e); touch(s);
     return e;
   };
+  /** The learner's live classes that are on now or start within 36 hours (for the bell, the reminder and its sound). */
+  const liveClasses = (d, s) => mine(d, s).filter((e) => e.live && e.live.next.start - Date.now() < 36 * 36e5)
+    .map((e) => ({ courseId: e.course.id, course: e.course.name, code: e.course.code, batchId: e.live.batchId, start: e.live.next.start, end: e.live.next.end }))
+    .sort((a, b) => a.start - b.start);
   const notifications = (d, s) => {
     const out = [], soon = isoDay(Date.now() + 7 * 864e5), today = isoDay(Date.now());
     for (const e of mine(d, s)) {
@@ -129,7 +145,10 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
     for (const r of (d.requests || []).filter((x) => x.studentId === s.id && x.status !== 'New' && x.handledAt && Date.now() - new Date(x.handledAt) < 30 * 864e5))
       out.push({ kind: 'request', at: new Date(r.handledAt).getTime(), text: `Your ${what[r.kind] || 'request'} request for ${r.course} was ${r.status.toLowerCase()}${r.reply ? `: ${r.reply}` : ''}`, link: '/learn/courses/' + r.courseId });
     out.push(...announcementsFor(d, 'learners'));
-    return out.sort((a, b) => b.at - a.at).slice(0, 12);
+    // live classes from now to the end of tomorrow come first, soonest first
+    const classes = liveClasses(d, s).map((x) => ({ kind: 'class', at: x.start, live: x, link: '/learn/courses/' + x.courseId,
+      text: Date.now() >= x.start ? `${x.course} is live now. Join the class.` : `${x.course}: live class at ${new Date(x.start).toISOString()}` }));
+    return [...classes, ...out.sort((a, b) => b.at - a.at)].slice(0, 12);
   };
 
   /* ---------- admin: who can be previewed ---------- */
@@ -144,7 +163,7 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
   app.get('/api/learn/summary', wrap((req) => {
     const { d, s } = learner(req);
     return { student: { id: s.id, name: s.name, email: s.email }, enrolled: d.enrollments.filter((e) => e.studentId === s.id).length,
-      unread: (d.threads || []).filter((t) => t.studentId === s.id && t.learnerUnread).length, notifications: notifications(d, s), payments: payConfig(d), streak: streak(s) };
+      unread: (d.threads || []).filter((t) => t.studentId === s.id && t.learnerUnread).length, notifications: notifications(d, s), classes: liveClasses(d, s), payments: payConfig(d), streak: streak(s) };
   }));
   app.get('/api/learn/overview', wrap((req) => {
     const { d, s } = learner(req), R = ratings(d), list = mine(d, s, R);
@@ -278,7 +297,9 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
       enrollment: e ? { id: e.id, progress: progressOf(e, c), done: e.done || [], completed: e.completed, deadline: e.deadline || '', source: e.source || (e.amount ? 'purchase' : 'assigned'), enrolled: e.enrolled, payment: e.paymentStatus || '',
         // where the class meets: their batch's link, else the course's; only enrolled learners get it
         meetingLink: batch?.meetingLink || c.meetingLink || '',
-        batch: batch ? { id: batch.id, startDate: batch.startDate, endDate: batch.endDate, timeZone: batch.timeZone, today: todayIn(batch.timeZone) } : null } : null,
+        // the training feedback for this batch is still to be given (each batch of a course gets its own)
+        feedbackDue: !(d.feedback || []).some((f) => f.studentId === s.id && f.courseId === c.id && (f.batchId || '') === (batch?.id || '')),
+        batch: batch ? { id: batch.id, startDate: batch.startDate, endDate: batch.endDate, timeZone: batch.timeZone, today: todayIn(batch.timeZone), mode: batch.mode || '', next: nextSession(batch) } : null } : null,
       schedule: upcomingBatches(c).map(publicBatch), versions: family(d, c),
       reviews, myReview: (d.reviews || []).find((v) => v.studentId === s.id && v.courseId === c.id) || null
     };
@@ -344,6 +365,21 @@ export function mountLearn(app, { wrap, HttpError, load, save, uid, log }) {
     pay.orderId = session.id;
     d.payments.push(pay); save();
     return { url: session.url };
+  }));
+
+  // already enrolled but on no batch (enrolled before any dates were set): book one of the course's upcoming batches
+  app.post('/api/learn/courses/:id/book-batch', wrap((req, res) => {
+    const { d, s } = learner(req);
+    const c = d.courses.find((x) => x.id === req.params.id);
+    const e = c && d.enrollments.find((x) => x.studentId === s.id && x.courseId === c.id);
+    if (!e) throw new HttpError(404, 'You are not enrolled on this course.');
+    if (batchOf(c, e, s.email)) throw new HttpError(409, 'You are already booked on a batch. Ask for a batch change instead.');
+    const b = upcomingBatches(c).find((x) => x.id === String(req.body.batchId || ''));
+    if (!b || b.status === 'Cancelled') throw new HttpError(422, 'That batch is no longer open.');
+    if (b.status === 'Full' || (b.seats !== '' && b.seats != null && (b.learners || []).length >= +b.seats)) throw new HttpError(409, 'That batch is full.');
+    book(b, s, e);
+    log(`${s.name} booked ${c.name} batch ${b.startDate}`); save();
+    return { booked: true };
   }));
 
   // a free course: enrol straight away, on the chosen batch when it has batches; no payment

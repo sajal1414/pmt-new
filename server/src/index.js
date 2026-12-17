@@ -19,6 +19,7 @@ import { generateSample, clearSample, ensureLearning, teachingCourses, isoDay, i
 import { mountTeach, signatureProblem } from './teach.js';
 import { mountLearn, ensureStudent, handleStripeWebhook } from './learn.js';
 import { mountManage, mountManageAdmin } from './manage.js';
+import { mountFeedback } from './feedback.js';
 import { mountBrand } from './brand.js';
 import { mountAdmin } from './admin.js';
 import { mountMeet } from './meet.js';
@@ -1487,8 +1488,9 @@ app.post('/api/learning/import', upload.single('file'), wrap((req) => {
 mountTeach(app, { wrap, HttpError, load, save, uid, log, dataDir: path.dirname(DATA_FILE) });
 mountBrand(app, { wrap, HttpError, load, save, uid, log, dataDir: path.dirname(DATA_FILE) });
 mountLearn(app, { wrap, HttpError, load, save, uid, log });
-mountMeet(app, { wrap, HttpError, load });
+mountMeet(app, { wrap, HttpError, load, save });
 mountManage(app, { wrap, HttpError, load, save, log, uid });
+mountFeedback(app, { wrap, HttpError, load, save, uid, log });
 mountManageAdmin(app, { wrap, HttpError, load, save, log });
 mountApiAdmin(app, { wrap, HttpError, load, save, uid, log });
 mountAdmin(app, { wrap, HttpError, load, save, uid, log, backup, dataFile: DATA_FILE, reset, afterReset: () => { ensureAdminLogin(); ensureLearningSetup(); } });

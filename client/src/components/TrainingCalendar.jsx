@@ -6,6 +6,13 @@ import { Dialog } from './ui.jsx';
 import { clock, dateRange, localZone, timesIn } from '../lib/timezones.js';
 import { categoryOf } from '../lib/constants.js';
 
+/** Copies a batch's Atlas meeting link, and says so on the button for a moment. */
+function CopyLink({ url }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => { try { await navigator.clipboard.writeText(url); setDone(true); setTimeout(() => setDone(false), 2000); } catch { window.prompt('Copy the Atlas meeting link:', url); } };
+  return <button type="button" className="btn" onClick={copy} title={url}><Icon name={done ? 'check' : 'link'} small />{done ? 'Copied' : 'Copy meeting link'}</button>;
+}
+
 /* The Training Calendar (Schedule page, Calendar view): a month, week or day of batches, each a card in the colour of
    how it's delivered, with the next trainings, the month's batches by delivery and the next training beside it. */
 
@@ -289,6 +296,7 @@ export default function TrainingCalendar({ batches, phase, courseUrl, onEdit, on
           {b.learners?.length > 0 && onMail && <button className="btn" onClick={act(onMail)}><Icon name="send" small />Email learners</button>}
           {onDuplicate && <button className="btn" onClick={act(onDuplicate)}><Icon name="copy" small />Duplicate</button>}
           {b.status !== 'Cancelled' && b.mode !== 'In person' && <Link className="btn" to={`/classroom/${b.course.id}/${b.id}`}><Icon name="video" small />Start class</Link>}
+          {b.status !== 'Cancelled' && b.mode !== 'In person' && <CopyLink url={`${window.location.origin}/classroom/${b.course.id}/${b.id}`} />}
           {onEdit && <button className="btn primary" onClick={act(onEdit)}><Icon name="edit" small />Edit</button>}
         </>}>
         {b && (

@@ -14,6 +14,8 @@ export function useCompareZones() {
 }
 
 /** One batch's class time in another zone, marked when it falls on the day before or after. */
+const US_EAST = 'America/New_York';
+
 function Converted({ b, tz, label, strong }) {
   const t = timesIn(b, tz);
   return (
@@ -96,7 +98,8 @@ export default function BatchList({ batches, actions, showNotes, empty, head, sh
       <ul className="bt-list">
         {batches.map((b, i) => {
           const own = timesIn(b, b.timeZone);
-          const others = zones.filter((z) => z !== b.timeZone && z !== here);
+          // US Eastern always comes first, then the viewer's own time, then the chosen zones
+          const others = zones.filter((z) => z !== b.timeZone && z !== here && z !== US_EAST);
           return (
             <li key={b.id || i} className={`bt-item${b.status === 'Cancelled' ? ' off' : ''}`}>
               {head && head(b)}
@@ -113,7 +116,8 @@ export default function BatchList({ batches, actions, showNotes, empty, head, sh
               </div>
               {(b.location || b.instructor) && <p className="bt-meta">{b.instructor && <span><Icon name="user" small />{b.instructor}</span>}{b.location && <span><Icon name="globe" small />{b.location}</span>}</p>}
               <ul className="bt-conv">
-                {here !== b.timeZone && <Converted b={b} tz={here} label="Your time" strong />}
+                <Converted b={b} tz={US_EAST} label={here === US_EAST ? 'Your time · US Eastern' : 'US Eastern'} strong={here === US_EAST} />
+                {here !== b.timeZone && here !== US_EAST && <Converted b={b} tz={here} label="Your time" strong />}
                 {others.map((z) => <Converted key={z} b={b} tz={z} />)}
               </ul>
               {showNotes && b.learners?.length > 0 && <p className="bt-notes" title={b.learners.join(', ')}><Icon name="people" small />{b.learners.length} learner{b.learners.length === 1 ? '' : 's'}: {b.learners.slice(0, 3).join(', ')}{b.learners.length > 3 ? ` and ${b.learners.length - 3} more` : ''}</p>}

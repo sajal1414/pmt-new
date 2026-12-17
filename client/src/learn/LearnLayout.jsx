@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth.jsx';
 import { api } from '../api.js';
 import { Avatar, ago, ErrorNote } from '../teach/lib.jsx';
 import { useLearn, firstName } from './lib.jsx';
+import ClassAlerts, { classTime } from './ClassAlerts.jsx';
 
 const NAV = [
   ['/learn', 'home', 'Dashboard'], ['/learn/my-learning', 'cap', 'My Learning'], ['/learn/explore', 'search', 'Explore Courses'], ['/learn/certificates', 'award', 'My Certificates'],
@@ -45,7 +46,7 @@ function Search() {
 
 export default function LearnLayout() {
   const { user, logout } = useAuth();
-  const { summary, reloadSummary, q, ready, error } = useLearn();
+  const { summary, reloadSummary, q, ready, error, admin } = useLearn();
   const nav = useNavigate();
   const loc = useLocation();
   const [pop, setPop] = useState(null);
@@ -113,7 +114,9 @@ export default function LearnLayout() {
                   <h4>Notifications</h4>
                   {summary?.notifications?.length ? summary.notifications.map((n, i) => (
                     <button key={i} className="t-note" onClick={() => { setPop(null); nav(withAs(n.link)); }}>
-                      <Icon name={{ assigned: 'cap', deadline: 'cal', message: 'mail', review: 'star', request: 'send' }[n.kind] || 'bell'} small /><span>{n.text}<time>{ago(n.at)}</time></span>
+                      <Icon name={{ assigned: 'cap', deadline: 'cal', message: 'mail', review: 'star', request: 'send', class: 'video' }[n.kind] || 'bell'} small />
+                      {n.kind === 'class' ? <span><b>{Date.now() >= n.live.start ? 'Live now: ' : 'Live class: '}</b>{n.live.course}<time>{Date.now() >= n.live.start ? 'Join the class' : classTime(n.live.start)}</time></span>
+                        : <span>{n.text}<time>{ago(n.at)}</time></span>}
                     </button>
                   )) : <p className="note" style={{ margin: 10 }}>You’re all caught up.</p>}
                 </div>
@@ -141,6 +144,7 @@ export default function LearnLayout() {
         <main className="t-content">
           {error && <ErrorNote error={error} />}
           {ready && !error ? <Outlet /> : !error && <p className="note">Choose a learner to view.</p>}
+          {!admin && summary && <ClassAlerts classes={summary.classes} reload={reloadSummary} />}
         </main>
       </div>
     </div>

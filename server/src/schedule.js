@@ -28,6 +28,25 @@ export function zonedToUtc(date, time, tz) {
   return wall - offset(tz, first); // second pass settles days when the clocks change
 }
 
+/**
+ * The batch's class that is on now or comes next, as UTC moments { day, start, end } (null once it has ended, is
+ * cancelled, or has no times). Weekends are skipped unless it's a weekend batch, as on the calendar.
+ */
+export function nextSession(b, now = Date.now()) {
+  if (!b || b.status === 'Cancelled' || !b.startDate || !b.endDate || !b.startTime || !b.endTime) return null;
+  const tz = b.timeZone || 'UTC', weekend = /sat|sun|weekend/i.test(String(b.days || ''));
+  for (let day = b.startDate; day <= b.endDate; ) {
+    const t = new Date(day + 'T12:00:00Z'), wd = t.getUTCDay(), isWeekend = wd === 0 || wd === 6;
+    if (weekend ? isWeekend : !isWeekend) {
+      const start = zonedToUtc(day, b.startTime, tz);
+      let end = zonedToUtc(day, b.endTime, tz); if (end <= start) end += 864e5; // a class running past midnight
+      if (end > now && !b.endedOn?.[day]) return { day, start, end }; // a class the instructor has ended is over
+    }
+    t.setUTCDate(t.getUTCDate() + 1); day = t.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
 /** A weekday batch of up to 5 class days that still has a Saturday or Sunday inside it (longer courses can't avoid one). */
 export function overWeekend(start, end) {
   let weekdays = 0, weekend = false;
@@ -53,7 +72,11 @@ export function cleanSchedules(list, uid, errors) {
       location: String(s.location || '').trim().slice(0, 200), instructor: String(s.instructor || '').trim().slice(0, 120),
       seats: s.seats === '' || s.seats == null ? '' : Math.max(0, Math.round(+s.seats) || 0),
       status: SCHEDULE_STATUSES.includes(s.status) ? s.status : 'Open', notes: String(s.notes || '').trim().slice(0, 1000), meetingLink: String(s.meetingLink || '').trim().slice(0, 500),
-      learners: batchEmails(s.learners).slice(0, 1000), ...(s.auto ? { auto: true } : {})
+      learners: batchEmails(s.learners).slice(0, 1000), ...(s.auto ? { auto: true } : {}),
+      // class days the instructor ended in the classroom (kept when the course is saved)
+      // and when they actually started it: { 'YYYY-MM-DD': ISO time }
+      ...Object.fromEntries(['startedOn', 'endedOn'].filter((f) => s[f] && typeof s[f] === 'object')
+        .map((f) => [f, Object.fromEntries(Object.entries(s[f]).filter(([k]) => DATE.test(k)).slice(-200).map(([k, v]) => [k, String(v).slice(0, 40)]))]))
     };
     const badEmail = b.learners.find((x) => !EMAIL.test(x));
     let bad = '';

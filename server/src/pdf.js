@@ -297,6 +297,7 @@ export function coursePdf(course, out, { fields = PDF_FIELDS } = {}) {
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
 const FONT_DIR = path.join(ASSETS, 'fonts');
 const SEAL = path.join(ASSETS, 'seal.png');
+const CERT_BG = path.join(ASSETS, 'certificate-bg.jpg');
 // Title font: Carol Gothic (a licensed font, so it isn't bundled). Put a copy in server/assets/fonts or install it
 // on the server; without it the free UnifrakturMaguntia blackletter is used.
 const CAROL = ['Carol Gothic W10 Regular.ttf', 'CarolGothicW10-Regular.ttf'];
@@ -307,6 +308,63 @@ const fontFile = (f) => { const p = path.join(FONT_DIR, f); return fs.existsSync
 const imageOf = (dataUrl) => { const m = /^data:image\/(png|jpe?g);base64,(.+)$/.exec(String(dataUrl || '')); return m ? Buffer.from(m[2], 'base64') : null; };
 
 export function certificatePdf(cert, out) {
+  // the "Certificate Of Learning" design (server/assets/certificate-bg.jpg: the artwork, logos, seal and fixed wording),
+  // with the learner's name, course, date and instructors written where the template has them
+  if (!fs.existsSync(CERT_BG)) return certificatePlainPdf(cert, out);
+  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 0, info: { Title: `Certificate ${cert.number}`, Author: 'Hazdemy' } });
+  const fonts = SYSTEM_FONTS ? { r: 'R', b: 'B' } : { r: 'Helvetica', b: 'Helvetica-Bold' };
+  if (SYSTEM_FONTS) [['R', 0], ['B', 1]].forEach(([n, k]) => doc.registerFont(n, SYSTEM_FONTS[k]));
+  const script = fontFile('PinyonScript-Regular.ttf');
+  if (script) doc.registerFont('Script', script);
+  doc.pipe(out);
+  const W = doc.page.width, H = doc.page.height, X = 102;
+  doc.image(CERT_BG, 0, 0, { width: W, height: H });
+
+  // the learner's name in script, blue, above the gold rule (plain bold when the name has letters the script lacks)
+  const useScript = script && !/[^\u0000-ɏ]/.test(cert.student);
+  const nameFont = useScript ? 'Script' : fonts.b;
+  let size = useScript ? 48 : 34;
+  doc.font(nameFont);
+  while (size > 22 && doc.fontSize(size).widthOfString(safe(cert.student)) > 380) size -= 1;
+  doc.fillColor('#00518E').text(safe(cert.student), X, useScript ? 409 - size * 1.45 : 391 - size * 1.15, { lineBreak: false });
+
+  // the course: large bold capitals, up to two lines, smaller when long
+  const course = safe(cert.course).toUpperCase();
+  let cs = 24, ch = 0;
+  doc.font(fonts.b);
+  for (; cs > 13; cs -= 1) { ch = doc.fontSize(cs).heightOfString(course, { width: 480, lineGap: 1 }); if (ch <= cs * 2.5) break; }
+  doc.fillColor('#111111').text(course, X - 1, 446, { width: 480, lineGap: 1 });
+  const after = 446 + ch + 6;
+
+  // the date, and the certificate number for checking it
+  const done = new Date(cert.completed + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  doc.font(fonts.r).fontSize(11).fillColor('#111111').text(`On ${done}`, X, after, { lineBreak: false });
+  doc.font(fonts.r).fontSize(8.5).fillColor('#7F7F7F').text(`Certificate No. ${safe(cert.number)}`, X, after + 17, { lineBreak: false });
+
+  // the instructors on the right, in order from the top; the last sits on the template's gold rule and any others
+  // go above it (clear of the gold band below), each with its own rule
+  const signers = ((cert.signers || []).length ? cert.signers : [{ name: 'Hazdemy Learning Services', title: 'Issued by' }]).slice(0, 3);
+  const SX = 608, SW = 170;
+  signers.forEach((sg, k) => {
+    const ruleY = 420 - (signers.length - 1 - k) * 58;
+    if (k < signers.length - 1) {
+      const g = doc.linearGradient(SX, 0, SX + 140, 0);
+      g.stop(0, '#9A7440').stop(0.5, '#F1DFA0').stop(1, '#9A7440');
+      doc.rect(SX, ruleY - 0.8, 140, 1.6).fill(g);
+    }
+    const img = imageOf(sg.signature);
+    if (img) { try { doc.image(img, SX, ruleY - 42, { fit: [140, 38], align: 'left', valign: 'bottom' }); } catch { /* not a usable image */ } }
+    let fs2 = 14;
+    doc.font(fonts.b);
+    while (fs2 > 9 && doc.fontSize(fs2).widthOfString(safe(sg.name)) > SW) fs2 -= 0.5;
+    doc.fillColor('#111111').text(safe(sg.name), SX, ruleY + 6, { width: SW + 40, lineBreak: false, ellipsis: true });
+    doc.font(fonts.r).fontSize(11).fillColor('#7F7F7F').text(safe(sg.title || 'Instructor'), SX, ruleY + 28, { lineBreak: false });
+  });
+  doc.end();
+}
+
+/** The earlier drawn certificate, used only if the design's background image is missing. */
+function certificatePlainPdf(cert, out) {
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 0, info: { Title: `Certificate ${cert.number}`, Author: 'Hazdemy' } });
   const fonts = SYSTEM_FONTS ? { r: 'R', b: 'B', i: 'I' } : { r: 'Helvetica', b: 'Helvetica-Bold', i: 'Helvetica-Oblique' };
   if (SYSTEM_FONTS) [['R', 0], ['B', 1], ['I', 2]].forEach(([n, k]) => doc.registerFont(n, SYSTEM_FONTS[k]));

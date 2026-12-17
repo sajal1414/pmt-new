@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './Icon.jsx';
 import BatchList, { STATUS_TONE, ZonePicker, useCompareZones } from './BatchList.jsx';
+import ClassState from './ClassState.jsx';
 import { clock, dateRange, localZone, timesIn } from '../lib/timezones.js';
 import { BatchDialog, EmailDialog, blankBatch } from './ScheduleEditor.jsx';
 import InstructorAccounts from './InstructorAccounts.jsx';
@@ -86,7 +87,8 @@ export default function SchedulePage({ courseUrl, teach }) {
   const [auto, setAuto] = useState(false);
 
   const now = today();
-  const phase = (b) => (b.endDate < now ? 'past' : b.startDate <= now ? 'now' : 'upcoming');
+  // a batch whose last class the instructor has ended counts as finished, even before its scheduled end time
+  const phase = (b) => (b.endDate < now || b.endedOn?.[b.endDate] ? 'past' : b.startDate <= now ? 'now' : 'upcoming');
   const all = list || [];
   const counts = useMemo(() => ({
     upcoming: all.filter((b) => phase(b) !== 'past').length, now: all.filter((b) => phase(b) === 'now').length,
@@ -175,7 +177,7 @@ export default function SchedulePage({ courseUrl, teach }) {
           {b.instructor && <span><Icon name="user" small />{b.instructor}</span>}
         </div>
         <div className="scc-tags">
-          {phase(b) === 'now' && <span className="pill ok">Running now</span>}
+          <ClassState b={b} phase={phase(b)} />
           <span className={`pill ${STATUS_TONE[b.status] || 'gone'}`}>{b.status}</span>
           <span className="note" title={(b.learners || []).join(', ')}>{(b.learners || []).length}{b.seats !== '' && b.seats != null ? ` / ${b.seats}` : ''} learner{(b.learners || []).length === 1 && (b.seats === '' || b.seats == null) ? '' : 's'}</span>
         </div>
@@ -281,7 +283,7 @@ export default function SchedulePage({ courseUrl, teach }) {
                   <Link className="sc-course" to={courseUrl(b.course.id)} state={{ tab: 'syllabus' }}>
                     <span className="code">{b.course.code}</span><b>{b.course.name}</b>
                     {b.course.customFor && <span className="pill cv-pill">Custom · {b.course.customFor}</span>}
-                    {phase(b) === 'now' && <span className="pill ok">Running now</span>}
+                    <ClassState b={b} phase={phase(b)} />
                   </Link>
                 </div>)}
                 actions={(b) => <>

@@ -11,7 +11,7 @@
 //   [{"urls":"stun:turn.example.com:3478"},{"urls":"turn:turn.example.com:3478","username":"u","credential":"p"}]
 // (a self-hosted coturn works). Without it, a public STUN server is used.
 import crypto from 'node:crypto';
-import { batchOf } from './schedule.js';
+import { batchOf, nextSession } from './schedule.js';
 import { teachingCourses, isAuthor } from './learning.js';
 
 // everyone sends to everyone, so each extra person adds an upload stream for all: past this, quality suffers
@@ -26,7 +26,7 @@ function iceServers() {
   return [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
 }
 
-export function mountMeet(app, { wrap, HttpError, load }) {
+export function mountMeet(app, { wrap, HttpError, load, save }) {
   /** What `user` may do in the room of this batch: { course, batch, host, name } or a 403/404. */
   const access = (user, courseId, batchId) => {
     const d = load(), c = d.courses.find((x) => x.id === courseId);
@@ -83,6 +83,12 @@ export function mountMeet(app, { wrap, HttpError, load }) {
     if (room.removed.has(req.user.id) && !a.host) return next(new HttpError(403, 'The instructor removed you from this class.'));
     if (room.peers.size >= MAX_PEERS) return next(new HttpError(409, `This class is full (${MAX_PEERS} people).`));
     rooms.set(k, room);
+    // the instructor opening the room is when today's class actually started (the first time only)
+    if (a.host) {
+      const d = load(), b = d.courses.find((x) => x.id === req.params.courseId)?.schedules?.find((x) => x.id === req.params.batchId);
+      const cur = b && nextSession(b);
+      if (cur && Date.now() >= cur.start - 60 * 60e3 && !b.startedOn?.[cur.day]) { (b.startedOn ||= {})[cur.day] = new Date().toISOString(); save?.(); }
+    }
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.flushHeaders?.();
     const q = req.query, peer = {
@@ -132,6 +138,24 @@ export function mountMeet(app, { wrap, HttpError, load }) {
     if (!p.host) throw new HttpError(403, 'Only the instructor can do that.');
     const action = String(req.body.action || ''), target = room.peers.get(String(req.body.target || ''));
     if (action === 'mute-all') { broadcast(room, 'mute', { by: p.name }, p.id); return { ok: true }; }
+    // the instructor puts the training feedback form on every learner's screen (the class carries on)
+    if (action === 'feedback') {
+      const learners = [...room.peers.values()].filter((x) => !x.host);
+      for (const x of learners) send(x, 'feedback', { by: p.name });
+      return { ok: true, sent: learners.length };
+    }
+    // ending the class for everyone (optionally asking each learner for feedback): the room closes
+    if (action === 'end') {
+      const ask = !!req.body.feedback;
+      for (const x of room.peers.values()) { send(x, 'ended', { by: p.name, feedback: ask && !x.host }); try { x.res.end(); } catch { /* gone */ } }
+      room.peers.clear();
+      rooms.delete(key(req));
+      // today's class is over: the countdown and "live now" move on to the next class day
+      const d = load(), b = d.courses.find((x) => x.id === req.params.courseId)?.schedules?.find((x) => x.id === req.params.batchId);
+      const cur = b && nextSession(b);
+      if (cur && Date.now() >= cur.start - 60 * 60e3) { (b.endedOn ||= {})[cur.day] = new Date().toISOString(); save?.(); }
+      return { ok: true };
+    }
     if (!target) throw new HttpError(404, 'That person has left.');
     if (action === 'mute') send(target, 'mute', { by: p.name });
     else if (action === 'lower') { target.hand = false; broadcast(room, 'state', view(target)); }

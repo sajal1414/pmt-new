@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth.jsx';
 import { MeetClient, levelMeter } from '../lib/meet.js';
 import { clock, dateRange } from '../lib/timezones.js';
 import { ClassRecorder, canRecord } from '../lib/recorder.js';
+import FeedbackForm from '../components/FeedbackForm.jsx';
 import { BackgroundProcessor, backgroundsSupported, brandDesign, ownPicture, savedBackground, saveBackground, savedOwnPicture, saveOwnPicture } from '../lib/background.js';
 
 /* A live class inside ATLAS (/classroom/<courseId>/<batchId>): a lobby to check camera and mic, then the class:
@@ -54,6 +55,8 @@ export default function Classroom() {
   const [panel, setPanel] = useState(null); // chat · people
   const [unread, setUnread] = useState(0);
   const [notice, setNotice] = useState('');
+  const [ended, setEnded] = useState(null); // the instructor ended the class: { by, feedback }
+  const [ending, setEnding] = useState(null); // the instructor's "End class" window: { feedback }
   const [link, setLink] = useState('live');
   const [pinned, setPinned] = useState(null);
   const [speaking, setSpeaking] = useState({});
@@ -156,7 +159,12 @@ export default function Classroom() {
           if (ev === 'chat' && data.from !== c.id && panelRef.current !== 'chat') setUnread((n) => n + 1);
         } else if (ev === 'connection') setLink(data);
         else if (ev === 'mute') { setMic(false); c.state({ mic: false }); flash(`${data.by} muted you. Turn your mic back on when you want to talk.`); }
+        else if (ev === 'feedback') { // the instructor asked for the feedback form now
+          if (fbDoneRef.current === true) flash(`${data.by} asked for feedback. You've already answered, thank you!`);
+          else { setAskFb('push'); flash(`${data.by} asked everyone to fill in the training feedback.`); }
+        }
         else if (ev === 'removed') { setPhase('removed'); setNotice(`${data.by} removed you from the class.`); }
+        else if (ev === 'ended') { setEnded(data); setPhase('ended'); }
       }
     });
     if (!cam && tracks.video) { tracks.video.stop(); setTracks((t) => ({ ...t, video: null })); }
@@ -165,7 +173,41 @@ export default function Classroom() {
     setPhase('live');
   };
 
+  // the instructor ends the class for everyone, and can ask each learner for the feedback form
+  const endClass = async () => {
+    const ask = !!ending?.feedback;
+    setEnding(null);
+    if (recorder.current) await stopRec();
+    try { await client.current?.host('end', '', { feedback: ask }); } catch (x) { flash(x.message); return; }
+    client.current?.leave(); client.current = null;
+    Object.values(tracks).forEach((t) => t?.stop()); screen?.stop();
+    setTracks({ audio: null, video: null }); setScreen(null); setPeers([]);
+    setEnded({ by: 'you', feedback: ask, host: true }); setPhase('ended');
+  };
+  // a learner leaving answers the training feedback first; the call stays on until they've sent it
+  const [askFb, setAskFb] = useState(false);
+  const [fbDone, setFbDone] = useState(null); // null: not checked yet
+  const fbDoneRef = useRef(null); fbDoneRef.current = fbDone;
+  const learnerHere = phase === 'live' && info && !info.you.host;
+  useEffect(() => {
+    if (!learnerHere || fbDone !== null) return;
+    api.get(`/api/learn/feedback/${courseId}`).then((f) => setFbDone(!!f.at), () => setFbDone(true)); // can't load it: don't trap them
+  }, [learnerHere, fbDone, courseId]);
+  // closing the tab before answering: the browser asks first
+  useEffect(() => {
+    if (!learnerHere || fbDone !== false) return;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [learnerHere, fbDone]);
+  const tryLeave = () => (learnerHere && fbDone === false ? setAskFb('leave') : leave());
+  // instructor: put the feedback form on every learner's screen
+  const pushFeedback = async () => {
+    try { const r = await client.current?.host('feedback', ''); flash(r?.sent ? `Feedback form sent to ${r.sent} learner${r.sent === 1 ? '' : 's'}.` : 'No learners are in the class yet.'); }
+    catch (x) { flash(x.message); }
+  };
   const leave = async () => {
+    setAskFb(false);
     if (recorder.current) await stopRec();
     client.current?.leave(); client.current = null;
     Object.values(tracks).forEach((t) => t?.stop()); screen?.stop();
@@ -173,7 +215,7 @@ export default function Classroom() {
     setPhase('left');
   };
   // removed by the instructor: stop the camera too
-  useEffect(() => { if (phase === 'removed') { Object.values(tracksRef.current).forEach((t) => t?.stop()); screenRef.current?.stop(); } }, [phase]);
+  useEffect(() => { if (phase === 'removed' || phase === 'ended') { Object.values(tracksRef.current).forEach((t) => t?.stop()); screenRef.current?.stop(); } }, [phase]);
 
   const toggleMic = async () => {
     let a = tracks.audio;
@@ -276,6 +318,16 @@ export default function Classroom() {
 
   const title = <>{info.course.code && <span className="cr-code">{info.course.code}</span>}{info.course.name}</>;
   const b = info.batch, when = b ? [b.startDate && b.endDate ? dateRange(b) : '', b.startTime && b.endTime ? `${clock(b.startTime)} – ${clock(b.endTime)}` : ''].filter(Boolean).join(' · ') || 'Batch class' : 'Course class';
+
+  if (phase === 'ended') return (
+    <div className="cr-shell"><div className={`cr-card cr-msg${ended?.feedback ? ' cr-fb' : ''}`}>
+      <Icon name="check" />
+      <h1>{ended?.host ? 'You ended the class' : 'The class has ended'}</h1>
+      <p>{ended?.host ? (ended.feedback ? 'Everyone in the class was asked for their feedback.' : 'Everyone has left the class.') : <>{title}{ended?.by ? <> · ended by {ended.by}</> : null}</>}</p>
+      {ended?.feedback && !info.you.host && <div className="cr-fbform"><h2>Your feedback</h2><FeedbackForm courseId={courseId} /></div>}
+      <div className="cr-row"><Link className="btn primary" to={back}>Done</Link></div>
+    </div></div>
+  );
 
   if (phase === 'left' || phase === 'removed') return (
     <div className="cr-shell"><div className="cr-card cr-msg">
@@ -388,13 +440,35 @@ export default function Classroom() {
           {navigator.mediaDevices?.getDisplayMedia && <button className={`cr-btn${screen ? ' on' : ''}`} onClick={toggleScreen} title={screen ? 'Stop presenting' : 'Present your screen'} aria-pressed={!!screen}><Icon name="screen" /></button>}
           <button className={`cr-btn${me?.hand ? ' on' : ''}`} onClick={toggleHand} title={me?.hand ? 'Lower hand' : 'Raise hand'} aria-pressed={!!me?.hand}><Icon name="hand" /></button>
           {info.you.host && <button className={`cr-btn${recording ? ' recording' : ''}`} onClick={recording ? stopRec : startRec} title={recording ? 'Stop recording and save the file' : 'Record this class to your computer'} aria-pressed={recording}><Icon name="rec" /><span>{recording ? 'Stop' : 'Record'}</span></button>}
-          <button className="cr-btn leave" onClick={leave} title="Leave the class"><Icon name="hangup" /><span>Leave</span></button>
+          <button className="cr-btn leave" onClick={tryLeave} title="Leave the class"><Icon name="hangup" /><span>Leave</span></button>
+          {info.you.host && <button className="cr-btn" onClick={pushFeedback} title="Put the training feedback form on every learner's screen"><Icon name="msg" /><span>Feedback form</span></button>}
+          {info.you.host && <button className="cr-btn leave end" onClick={() => setEnding({ feedback: !!b && b.endDate <= new Date().toISOString().slice(0, 10) })} title="End the class for everyone"><Icon name="x" /><span>End class</span></button>}
         </div>
         <div className="cr-bar-r">
           <button className={`cr-btn sq${panel === 'people' ? ' on' : ''}`} onClick={() => openPanel('people')} title="People"><Icon name="people" /></button>
           <button className={`cr-btn sq${panel === 'chat' ? ' on' : ''}`} onClick={() => openPanel('chat')} title="Chat"><Icon name="msg" />{unread > 0 && <i className="cr-badge">{unread}</i>}</button>
         </div>
       </footer>
+      {ending && (
+        <div className="cr-modal" role="dialog" aria-modal="true" aria-labelledby="cr-end-t">
+          <div className="cr-modal-box">
+            <h2 id="cr-end-t">End the class for everyone?</h2>
+            <p className="note">Everyone leaves the class{recording ? ' and your recording is saved' : ''}.</p>
+            <label className="cr-check"><input type="checkbox" checked={ending.feedback} onChange={(e) => setEnding({ feedback: e.target.checked })} /><span><b>Ask everyone for feedback</b><span className="note">Learners get the end-of-training feedback form on their screen. Answering it unlocks their certificate.</span></span></label>
+            <div className="cr-row"><button className="btn" onClick={() => setEnding(null)}>Cancel</button><button className="btn primary danger" onClick={endClass}>End class</button></div>
+          </div>
+        </div>
+      )}
+      {askFb && (
+        <div className="cr-modal" role="dialog" aria-modal="true" aria-labelledby="cr-fb-t">
+          <div className="cr-modal-box cr-fbleave">
+            <h2 id="cr-fb-t">{askFb === 'leave' ? 'Before you leave: your feedback' : 'Training feedback'}</h2>
+            <p className="note">{askFb === 'leave' ? 'Please answer the training feedback to leave the class. You stay connected until you send it.' : 'Your instructor asked for your feedback. The class carries on while you answer.'} It also unlocks your certificate once the course is complete.</p>
+            <div className="cr-fbleave-form"><FeedbackForm courseId={courseId} onDone={() => { setFbDone(true); if (askFb === 'leave') leave(); else { setAskFb(false); flash('Thank you for your feedback!'); } }} /></div>
+            <div className="cr-row"><button className="btn" onClick={() => setAskFb(false)}>{askFb === 'leave' ? 'Back to the class' : 'Answer later'}</button></div>
+          </div>
+        </div>
+      )}
       <div hidden>{peers.map((p) => <Sound key={p.id} stream={p.stream} />)}</div>
     </div>
   );

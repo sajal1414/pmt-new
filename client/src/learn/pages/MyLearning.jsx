@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import Icon from '../../components/Icon.jsx';
 import { Loading, ErrorNote, shortDate, ago } from '../shared.jsx';
 import { useLearn, useLearnData, CourseThumb, LevelBadge, hoursLabel } from '../lib.jsx';
+import LiveJoin from '../LiveJoin.jsx';
 
 const TABS = [['all', 'All'], ['progress', 'In progress'], ['assigned', 'Assigned'], ['completed', 'Completed']];
 
@@ -34,7 +35,14 @@ export default function MyLearning() {
                 <span>{e.completed ? `Completed ${shortDate(e.completed)}` : e.lastActive ? `Active ${ago(e.lastActive)}` : `Enrolled ${shortDate(e.enrolled)}`}</span></span>
               <div className="l-progress"><span className="tr"><i style={{ width: `${Math.max(e.progress, 1.5)}%` }} /></span><b className="num">{e.progress}%</b></div>
             </div>
-            <button className={`btn ${e.completed ? '' : 'primary'}`} onClick={(x) => { x.stopPropagation(); nav(q('/learn/courses/' + e.course.id)); }}>{e.completed ? 'Review' : e.progress ? 'Continue' : 'Start'}<Icon name="arrow" small /></button>
+            {e.live ? <LiveJoin compact refresh={reload} to={`/classroom/${e.course.id}/${e.live.batchId}`} next={e.live.next} />
+              : e.classesOver && !e.completed ? ( // the live batch is over: no Start, just what's left to do
+                <div className="l-live compact" onClick={(x) => x.stopPropagation()}>
+                  <span className="l-live-h"><Icon name="check" small />Live classes finished</span>
+                  <span className="l-live-w">{e.feedbackDue ? 'Tell us how the training went.' : 'Thank you for your feedback.'}</span>
+                  {e.feedbackDue && <button type="button" className="btn sm primary" onClick={() => nav(q('/learn/courses/' + e.course.id), { state: { tab: 'reviews' } })}><Icon name="star" small />Give feedback</button>}
+                </div>)
+              : <button className={`btn ${e.completed ? '' : 'primary'}`} onClick={(x) => { x.stopPropagation(); nav(q('/learn/courses/' + e.course.id)); }}>{e.completed ? 'Review' : e.progress ? 'Continue' : 'Start'}<Icon name="arrow" small /></button>}
           </article>
         ))}</section>
       ) : <div className="card"><div className="empty"><Icon name="cap" /><b>{data.length ? 'Nothing here' : 'You haven’t started any courses yet'}</b><span>{data.length ? 'Try another tab.' : 'Find a course you like, or wait for your instructor to assign one.'}</span>{!data.length && <Link className="btn sm primary" to={q('/learn/explore')}>Explore courses</Link>}</div></div>}

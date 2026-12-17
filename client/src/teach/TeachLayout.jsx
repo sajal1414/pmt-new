@@ -8,7 +8,7 @@ import { useTeach, Avatar, ago, ErrorNote } from './lib.jsx';
 
 const NAV = [
   ['/teach', 'home', 'Dashboard'], ['/teach/courses', 'book', 'My Courses'], ['/teach/schedule', 'cal', 'Schedule'], ['/teach/students', 'people', 'Students'], ['/teach/analytics', 'chart', 'Analytics'],
-  ['/teach/messages', 'msg', 'Messages'], ['/teach/reviews', 'star', 'Reviews'], ['/teach/certificates', 'award', 'Certificates'],
+  ['/teach/messages', 'msg', 'Messages'], ['/teach/reviews', 'star', 'Reviews'], ['/teach/feedback', 'msg', 'Training Feedback'], ['/teach/certificates', 'award', 'Certificates'],
   ['/teach/resources', 'folder', 'Resources'], ['/teach/brand', 'box', 'Brand Assets'], ['/teach/profile', 'gear', 'Profile & Settings']
 ];
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
